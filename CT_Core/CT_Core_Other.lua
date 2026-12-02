@@ -33,7 +33,15 @@ local function toggleDisplayLevels(enable)
 	displayLevels = enable or module:getGameVersion() < 7 and enable == nil
 end
 
-if (module:getGameVersion() == 1) then
+-- Classic Era only. WoW Forever ALSO reports game version 1, but runs the modern UI (Edit Mode,
+-- C_QuestLog, ObjectiveTrackerFrame) and has none of the classic quest APIs the replacements below
+-- rely on (GetNumQuestWatches, GetQuestIndexForWatch, GetNumQuestLeaderBoards, GetQuestLogTitle,
+-- GetQuestLogLeaderBoard). Installing them there overwrites Blizzard's working QuestWatch_Update /
+-- QuestLog_Update globals with versions that throw "attempt to call a nil value" every time
+-- anything calls them (e.g. Questie's tracker), so exclude Forever via the Edit Mode probe and let
+-- it fall through to the retail path, where no replacement is installed and Blizzard's own
+-- objective tracker handles quest watching.
+if (module:getGameVersion() == 1 and not EditModeManagerFrame) then
 
 	QuestLog_Update = function(self)
 		local numEntries, numQuests = GetNumQuestLogEntries();
