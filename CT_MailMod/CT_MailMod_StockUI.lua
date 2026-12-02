@@ -1191,13 +1191,23 @@ do
 	end);
 end
 
--- WoW Forever taint-protects the mail body: GetInboxText returns "" to addon code, and writing the
--- InboxFrame_OnClick global routes the inbox checkbutton's click through our tainted code, which
--- taints the native open/render chain and blanks the message body. On Forever we therefore leave
--- Blizzard's native inbox-click handlers in place so the body renders (this drops CT's inbox
--- modifier-click shortcuts there; taking from the opened mail still works). Detected via Edit Mode
--- present together with the classic game version (1), which is unique to Forever.
-local ctMailLeaveNativeInboxClick = EditModeManagerFrame and (module:getGameVersion() < 10);
+-- The mail UI's classic global API has been migrated to mixin methods on the modern clients:
+-- OpenMail_Update -> OpenMailFrame:Update(), InboxFrame_Update -> InboxFrame:Update(),
+-- InboxGetMoreMail -> InboxFrame:GetMoreMail(). Seen first on WoW Forever, and on retail as of 12.1.7.
+-- The inbox checkbutton's XML OnClick still calls the GLOBAL InboxFrame_OnClick, so CT's replacement
+-- below does still run there -- but it can no longer populate the OpenMailFrame (OpenMail_Update is
+-- nil, so the guarded call is skipped) and it shows an empty frame instead: no error, blank mail.
+-- On Forever it additionally taints the native open/render chain, which blanks the taint-protected
+-- message body even when the rest is populated.
+--
+-- So wherever the global populate function is gone, leave Blizzard's native inbox-click handlers in
+-- place; native then populates and renders the opened mail correctly on its own. Cost on those
+-- clients: CT's inbox modifier-click shortcuts (Alt/Shift quick-retrieve, Ctrl quick-return) are
+-- unavailable. Opening a mail and taking money/attachments from the open frame still works via the
+-- post-hook below. Retail <= 12.1.6 and every Classic flavour still have OpenMail_Update and keep
+-- CT's own handlers unchanged. Testing the capability rather than the client version also means a
+-- client that is missing the mail frame entirely degrades to native behaviour instead of breaking.
+local ctMailLeaveNativeInboxClick = (type(OpenMail_Update) ~= "function");
 if (not ctMailLeaveNativeInboxClick) then
 
 function InboxFrame_OnClick(self, index)
@@ -1256,12 +1266,13 @@ function InboxFrame_OnModifiedClick(self, index)
 	InboxFrame_OnClick(self, index);
 end
 
-end	-- end ctMailLeaveNativeInboxClick gate (leave native inbox-click handlers on WoW Forever)
+end	-- end ctMailLeaveNativeInboxClick gate (leave native inbox-click handlers on the mixin mail UI)
 
 if (ctMailLeaveNativeInboxClick and type(InboxFrame_OnClick) == "function") then
-	-- Native owns the inbox click on Forever (see the gate above), so CT's initOpenMail() never
-	-- runs -- and without it module.openMail is nil, which makes the open-mail money and item
-	-- attachment buttons bail out at their "if (not mail) then return" guard and look dead.
+	-- Native owns the inbox click on those clients (see the gate above), so CT's initOpenMail()
+	-- never runs -- and without it module.openMail is nil, which makes the open-mail money button,
+	-- the item attachment buttons and the delete/return button bail out at their
+	-- "if (not mail) then return" guard and look dead.
 	-- Post-hook the native handler to rebuild CT's mail object. hooksecurefunc preserves the
 	-- original function's own security context, so the taint-protected message body still renders.
 	hooksecurefunc("InboxFrame_OnClick", function(self, index)
