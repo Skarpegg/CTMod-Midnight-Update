@@ -140,25 +140,27 @@ do
 	--   Clicking the mail frame's upper right close button does not close the backpack.
 	--   Pressing ESC to close the mail frame does close the backpack.
 
-	-- To prevent taint in WoW 10.0.0, remove ContainerFrameItemButtonMixin:SetBagID() before it ever gets called but only if CT_Core isn't already doing this and the user is not combining bags
-	module:regEvent("PLAYER_LOGIN", function()
-		if ContainerFrameMixin and not (CT_Core and not CT_Core:getOption("disableBagAutomation") or C_CVar.GetCVarBool("combinedBags")) and (module.opt.openAllBags or module.opt.openBackpack or module.opt.openNoBags or module.opt.closeAllBags) then
-			-- Safe assignment for modern WoW Retail
-			if ContainerFrameItemButtonMixin and ContainerFrameItemButtonMixin.SetBagID then
-				ContainerFrameItemButtonMixin.SetBagID = nop
-			else
-				local maxContainers = NUM_CONTAINER_FRAMES or 5;
-				for i=1, maxContainers do
-					for j=1, 36 do
-						local frame = _G["ContainerFrame"..i.."Item"..j]
-						if frame then
-							frame.SetBagID = nop
-						end
-					end
-				end
-			end
-		end
-	end)
+	-- REMOVED (2026-12-06): a PLAYER_LOGIN handler here used to overwrite Blizzard's
+	-- ContainerFrameItemButtonMixin:SetBagID with nop (and, in its fallback branch, the same field on
+	-- every ContainerFrame<i>Item<j> button), commented as "to prevent taint in WoW 10.0.0". That is
+	-- backwards: raw-overwriting a Blizzard mixin method is what CREATES taint, and retail 12.1.7 now
+	-- punishes it. 12.1.7 added a new first line to ContainerFrameItemButtonMixin:OnClick --
+	-- "if self:IsExtended() and InputUtil.IsGamepadUIEnabled() then" -- where IsExtended() reads
+	-- self.isExtended, written by SetIsExtended <- UpdateExtended <- Initialize. Initialize also calls
+	-- self:SetBagID(), so once that field is ours, Initialize runs tainted, isExtended is written
+	-- tainted, and from then on EVERY click reads it before anything else and the game refuses
+	-- UseContainerItem: right-clicking an item in a bag silently stops working until a /reload.
+	-- Reproduced locally and confirmed fixed by this removal.
+	--
+	-- It was also the worst possible trigger condition: the old guard only fired when CT_Core's
+	-- "Disable bag automation" option was TICKED, i.e. exactly when a user was trying to avoid bag
+	-- trouble -- and that option is what we hand out as the workaround for bag problems. Its fallback
+	-- loop was dead code too: 12.1.7 pools container item buttons anonymously, so
+	-- _G["ContainerFrame1Item1"] no longer resolves (verified in game: GetName() returns nil).
+	--
+	-- Do not reintroduce this. If a Blizzard mixin method ever needs intercepting, post-hook it with
+	-- hooksecurefunc (verified not to taint the field: issecurevariable reported OnModifiedClick clean
+	-- even with CT_Core's hook installed) -- never assign over it.
 
 	local function mailboxOpened()
 		local openAllBags = module.opt.openAllBags;
