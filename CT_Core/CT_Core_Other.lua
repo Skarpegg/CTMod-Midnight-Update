@@ -1899,10 +1899,18 @@ do
 	-- does not heal when the player closes and reopens the bags by hand.
 	--
 	-- So where that write path exists, skip the two opening calls and keep everything else. Keyed on the
-	-- mixin method that actually writes isExtended rather than on a client version, so the feature
-	-- returns by itself if Blizzard ever guards it, and Classic -- and Forever, should it lack the
-	-- method -- keep working untouched. Tested with a bag replacement addon (Baganator) DISABLED: those
-	-- never run Blizzard's OnClick, so they hide this entirely.
+	-- mixin method that writes isExtended rather than on a client version, so Classic -- and Forever,
+	-- should it lack the method -- keep working untouched. Tested with a bag replacement addon
+	-- (Baganator) DISABLED: those never run Blizzard's OnClick, so they hide this entirely.
+	--
+	-- Note this test is deliberately conservative, NOT self-healing. Blizzard fixed this very bug once
+	-- before -- WoWUIBugs #310, "OpenAllBags() taints all bag contents", closed as fixed in 10.2.7 by
+	-- making SetBagID assign through an attribute instead of writing a field on the button -- and 12.1.7
+	-- reintroduced it through a new unguarded field. If they guard isExtended the same way, UpdateExtended
+	-- will most likely still exist, so this stays false and the opening stays disabled until someone
+	-- deliberately revisits it. That is the right default: there is more than one unguarded field in this
+	-- area (MelloUI hit the same failure through BankFrame.BankPanel.bankType), so "the write path is
+	-- gone" is a far safer signal than "the field we know about got guarded".
 	local function bagOpeningTaintsItemUse()
 		return type(ContainerFrameItemButtonMixin) == "table"
 			and type(ContainerFrameItemButtonMixin.UpdateExtended) == "function";
