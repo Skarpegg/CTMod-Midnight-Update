@@ -1880,6 +1880,34 @@ do
 
 	};
 
+	-- Retail 12.1.7 made it unsafe for an addon to OPEN bags. 12.1.7 added a new FIRST line to
+	-- ContainerFrameItemButtonMixin:OnClick --
+	--     if self:IsExtended() and InputUtil.IsGamepadUIEnabled() then
+	-- where IsExtended() reads self.isExtended, which is written by SetIsExtended <- UpdateExtended <-
+	-- Initialize. Opening a bag initializes its buttons, so an addon-initiated OpenBackpack() or
+	-- OpenAllBags() has Initialize run inside our tainted execution and writes isExtended tainted. From
+	-- then on EVERY click on those buttons reads a tainted value before anything else, and the game
+	-- refuses the protected UseContainerItem: right-clicking the item silently does nothing, with no
+	-- Lua error, until a /reload. Blizzard guards bagID via SetAttribute("bagid"); isExtended has no
+	-- such guard. Before 12.1.7 OnClick did not read it, which is why this code was fine for years.
+	--
+	-- Measured in game on 12.1.7 with issecurevariable(button, "isExtended"), one call per /reload:
+	--     CloseAllBags()  -> buttons stay clean   (closing initializes nothing)
+	--     OpenBackpack()  -> isExtended tainted
+	--     OpenAllBags()   -> isExtended tainted
+	-- securecall() does NOT help (it stops taint leaving the callee, not entering it), and the taint
+	-- does not heal when the player closes and reopens the bags by hand.
+	--
+	-- So where that write path exists, skip the two opening calls and keep everything else. Keyed on the
+	-- mixin method that actually writes isExtended rather than on a client version, so the feature
+	-- returns by itself if Blizzard ever guards it, and Classic -- and Forever, should it lack the
+	-- method -- keep working untouched. Tested with a bag replacement addon (Baganator) DISABLED: those
+	-- never run Blizzard's OnClick, so they hide this entirely.
+	local function bagOpeningTaintsItemUse()
+		return type(ContainerFrameItemButtonMixin) == "table"
+			and type(ContainerFrameItemButtonMixin.UpdateExtended) == "function";
+	end
+
 	local function onEvent(event)
 		local data = events[event];
 
@@ -1898,8 +1926,30 @@ do
 			local openBackpack = data.backpack and module:getOption(data.backpack)
 			local openNoBags = data.nobags and module:getOption(data.nobags)
 			local openBankBags = data.bank and module:getOption(data.bank) ~= false
+			local cannotOpenBags = bagOpeningTaintsItemUse();
 
-			if (openAllBags or openBackpack or openNoBags) then
+			if (cannotOpenBags) then
+				-- See bagOpeningTaintsItemUse() above: opening bags from here would break
+				-- right-click-to-use on those bag slots for the rest of the session.
+				--
+				-- Only the "open no bags" choice still works, and it works BY closing: the game opens
+				-- the bags itself when a merchant or bank window is shown, and CloseAllBags() is
+				-- taint-free. The "open all bags" and "open backpack" choices are skipped entirely --
+				-- closing the player's bags and then not opening anything would be worse than leaving
+				-- them alone, so the preparatory CloseAllBags() below is skipped with them.
+				if (openNoBags) then
+					-- Deferred by one frame on purpose, because this has to close bags that the GAME
+					-- opens itself when the merchant/bank window is shown, and the order of that
+					-- relative to this event handler is not something we control. Running on the next
+					-- frame is correct either way: if the game opens the bags after us, an immediate
+					-- CloseAllBags() here would close nothing and they would end up open anyway; if it
+					-- opens them before us, closing a frame later is equally fine. (Verified working
+					-- on retail 12.1.7; which ordering actually applies was not pinned down.)
+					-- Safe to defer because CloseAllBags() does not taint the bag buttons -- measured
+					-- on 12.1.7, it initializes nothing, so it never writes isExtended.
+					C_Timer.After(0, function() CloseAllBags(); end);
+				end
+			elseif (openAllBags or openBackpack or openNoBags) then
 				-- First, close all bags.
 				-- This also ensures that no bags are open if we need to call OpenAllBags()
 				-- since that function will do nothing if at least one bag is already open.
@@ -1916,7 +1966,9 @@ do
 			-- Midnight (12.1.0) removed NUM_BANKBAGSLOTS (and the per-bank-bag model) with the reworked
 			-- tabbed bank, so guard the legacy loop: run it where the constants exist (e.g. Classic),
 			-- and skip it otherwise -- the modern bank UI shows its own contents.
-			if (openBankBags and BACKPACK_CONTAINER and ITEM_INVENTORY_BANK_BAG_OFFSET and NUM_BANKBAGSLOTS) then
+			-- OpenBag() opens bags, so it carries the same 12.1.7 taint risk as OpenAllBags(); the
+			-- constants guard already keeps this off modern retail, but gate it explicitly too.
+			if (openBankBags and not cannotOpenBags and BACKPACK_CONTAINER and ITEM_INVENTORY_BANK_BAG_OFFSET and NUM_BANKBAGSLOTS) then
 				-- Open all bank bags.
 				-- The game closes these when the bank closes.
 				for i = BACKPACK_CONTAINER+ITEM_INVENTORY_BANK_BAG_OFFSET+1, BACKPACK_CONTAINER+ITEM_INVENTORY_BANK_BAG_OFFSET+NUM_BANKBAGSLOTS, 1 do

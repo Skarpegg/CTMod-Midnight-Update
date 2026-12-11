@@ -290,6 +290,9 @@ module.frame = function()
 	optionsBeginFrame(0, 0, "collapsible#tl:0:%y#br:tr:0:%b#i:showWhenBagsCombined")
 		optionsAddObject( -10, 4*13, "font#t:0:%y#s:0:%s#l:13:0#r#Regardless of this setting, bag automation is disabled because the bags are combined.#0.8:0.8:0.5:l");
 	optionsEndFrame()
+	optionsBeginFrame(0, 0, "collapsible#tl:0:%y#br:tr:0:%b#i:showWhenBagOpenBlocked")
+		optionsAddObject( -10, 5*13, "font#t:0:%y#s:0:%s#l:13:0#r#This version of WoW stops you using items from any bag an addon opened, until you reload, so the 'Open all bags' and 'Backpack only' settings below do nothing. 'Leave bags shut' and the closing settings still work.#0.8:0.8:0.5:l");
+	optionsEndFrame()
 	optionsAddScript("onshow", function(frame)
 		local combined = C_CVar and C_CVar.GetCVarBool and C_CVar.GetCVarBool("combinedBags")
 		if combined then
@@ -301,17 +304,57 @@ module.frame = function()
 			frame.disableBagAutomation.text:SetTextColor(1, 0.5, 0.5)
 			frame.bagAutomationCollapsible:SetAlpha(1)
 		end
+
+		-- Retail 12.1.7 onward makes it unsafe for an addon to OPEN bags: the game then refuses to use
+		-- items from those bag slots until a /reload. See bagOpeningTaintsItemUse() in CT_Core_Other.lua
+		-- for the mechanism; the two opening settings are skipped there, and the bank-slot one goes with
+		-- them since it opens bags too. Grey those out and say why, rather than leaving them looking
+		-- functional. Tested on show rather than at load, because the container mixin need not exist
+		-- yet while this file is being read.
+		local cannotOpenBags = type(ContainerFrameItemButtonMixin) == "table"
+			and type(ContainerFrameItemButtonMixin.UpdateExtended) == "function"
+		if (cannotOpenBags and not combined) then
+			frame.showWhenBagOpenBlocked:Expand()
+		else
+			-- Collapsed when the bags are combined too: that notice already says automation is off.
+			frame.showWhenBagOpenBlocked:Collapse()
+		end
+		if (cannotOpenBags) then
+			local function greyOut(optName)
+				local cb = optName and frame.bagAutomationCollapsible[optName]
+				if (cb and cb.text) then
+					cb.text:SetTextColor(0.5, 0.5, 0.5)
+				end
+			end
+			for i, bagevent in ipairs(bagAutomationEvents) do
+				if (bagevent.show) then
+					greyOut(bagevent.openAll)
+					greyOut(bagevent.backpack)
+					greyOut(bagevent.bank)
+				end
+			end
+		end
 	end)
+	-- Tooltip note for the settings that open bags, on clients where an addon opening a bag makes the
+	-- game refuse to use items from it until a /reload. See bagOpeningTaintsItemUse() in
+	-- CT_Core_Other.lua for the mechanism. Evaluated per hover, so it follows the client rather than
+	-- this file's load order.
+	local function bagOpenBlockedTip()
+		if (type(ContainerFrameItemButtonMixin) == "table"
+			and type(ContainerFrameItemButtonMixin.UpdateExtended) == "function") then
+			GameTooltip:AddLine("|cFFFFCC66Does nothing on this version of WoW: using items from a bag an addon opened is blocked until you reload.|r", nil, nil, nil, 1);
+		end
+	end
 	optionsBeginFrame(0, 0, "collapsible#tl:0:%y#br:tr:0:%b#i:bagAutomationCollapsible#o:~disableBagAutomation")
 		for i, bagevent in ipairs(bagAutomationEvents) do
 			if (bagevent.show) then
 				optionsAddObject( -18, 15, "font#tl:25:%y#v:GameFontNormal#i:" .. bagevent.openAll .. "Label#" .. bagevent.label);
 				optionsBeginFrame( -3, 15, "checkbutton#tl:60:%y#o:" .. bagevent.openAll .. ":true#i:" .. bagevent.openAll .. "#Open all bags");
-					optionsAddScript("onenter", function(self) GameTooltip:SetOwner(self, "ANCHOR_BOTTOMRIGHT", 120, -5); GameTooltip:SetText("|cFFCCCCCCWhen the |r" .. bagevent.label .. "|cFFCCCCCC opens, open |rall|cFFCCCCCC bags"); GameTooltip:Show(); end);
+					optionsAddScript("onenter", function(self) GameTooltip:SetOwner(self, "ANCHOR_BOTTOMRIGHT", 120, -5); GameTooltip:SetText("|cFFCCCCCCWhen the |r" .. bagevent.label .. "|cFFCCCCCC opens, open |rall|cFFCCCCCC bags"); bagOpenBlockedTip(); GameTooltip:Show(); end);
 					optionsAddScript("onleave", function(self) GameTooltip:Hide(); end);
 				optionsEndFrame();
 				optionsBeginFrame(  -3, 15, "checkbutton#tl:60:%y#o:" .. bagevent.backpack .. "#i:" .. bagevent.backpack .. "#Backpack only");
-					optionsAddScript("onenter", function(self) GameTooltip:SetOwner(self, "ANCHOR_BOTTOMRIGHT", 120, -5); GameTooltip:SetText("|cFFCCCCCCWhen the |r" .. bagevent.label .. "|cFFCCCCCC opens, open the |rbackpack|cFFCCCCCC only"); GameTooltip:Show(); end);
+					optionsAddScript("onenter", function(self) GameTooltip:SetOwner(self, "ANCHOR_BOTTOMRIGHT", 120, -5); GameTooltip:SetText("|cFFCCCCCCWhen the |r" .. bagevent.label .. "|cFFCCCCCC opens, open the |rbackpack|cFFCCCCCC only"); bagOpenBlockedTip(); GameTooltip:Show(); end);
 					optionsAddScript("onleave", function(self) GameTooltip:Hide(); end);
 				optionsEndFrame();
 				optionsBeginFrame(  -3, 15, "checkbutton#tl:60:%y#o:" .. bagevent.nobags .. "#i:" .. bagevent.nobags .. "#Leave bags shut");
@@ -320,7 +363,7 @@ module.frame = function()
 				optionsEndFrame();
 				if (bagevent.bank) then
 					optionsBeginFrame(  -8, 15, "checkbutton#tl:60:%y#o:" .. bagevent.bank .. ":true#i:" .. bagevent.bank .. "#...and open all bank slots");
-						optionsAddScript("onenter", function(self) GameTooltip:SetOwner(self, "ANCHOR_BOTTOMRIGHT", 120, -5); GameTooltip:SetText("|cFFCCCCCCWhen the |r" .. bagevent.label .. "|cFFCCCCCC opens, open all |rbank slots"); GameTooltip:Show(); end);
+						optionsAddScript("onenter", function(self) GameTooltip:SetOwner(self, "ANCHOR_BOTTOMRIGHT", 120, -5); GameTooltip:SetText("|cFFCCCCCCWhen the |r" .. bagevent.label .. "|cFFCCCCCC opens, open all |rbank slots"); bagOpenBlockedTip(); GameTooltip:Show(); end);
 						optionsAddScript("onleave", function(self) GameTooltip:Hide(); end);
 					optionsEndFrame();
 				end	
