@@ -2259,11 +2259,60 @@ local function addonIsChecked(name)
 	while ( true ) do obj = addonsFrame[tostring(num)]; if ( not obj or not obj:IsVisible() ) then return false end; if ( obj.text:GetText() == name ) then return obj:GetChecked(); end; num = num + 1; end
 end
 
+-- Reloading the UI needs a hardware event that originates from a SECURE
+-- (Blizzard-owned) frame.  The execution context may be tainted -- that part
+-- does not matter -- but the click itself must land on a frame an addon did
+-- not create.  The "Import Settings" and "Delete Settings" buttons below are
+-- built by CT_Library, so calling C_UI.Reload() straight from their onclick
+-- handlers is refused with
+--     ADDON_ACTION_BLOCKED  CT_Library  Reload()
+-- and the reload silently never happens: no Lua error, just the red
+-- "Interface action failed because of an AddOn" line.  Measured on retail
+-- 12.1.7 on 2026-12-27, where /run C_UI.Reload() typed into Blizzard's own
+-- chat box reloads fine, from code that is tainted far more strongly than
+-- ours -- which is what rules taint out as the cause.
+--
+-- Routing it through a StaticPopup fixes it because StaticPopup1 belongs to
+-- Blizzard's FrameXML, so the player's click on it is a secure hardware
+-- event.  CT_BuffMod already relies on this, and so do the CT_RESETOPTIONS
+-- popups earlier in this file -- which is why profile RESET was never
+-- affected, only import and delete.
+--
+-- The options table is written before the popup is shown, so dismissing it
+-- loses nothing: any later /reload still completes the change.  No timeout,
+-- so the prompt cannot vanish on its own and strand the player on settings
+-- that are saved but not yet applied.
+--
+-- Reported by raineday (issue #8), who diagnosed this and supplied a fix
+-- built around a SecureActionButtonTemplate button; the popup reaches the
+-- same secure path without adding a frame of our own.
+StaticPopupDialogs["CT_LIBRARY_RELOADUI"] = {
+	text = "",	-- set by showReloadPrompt(); see below
+	button1 = RELOADUI or ACCEPT,
+	button2 = CANCEL,
+	OnAccept = function() C_UI.Reload(); end,
+	timeout = 0,
+	whileDead = true,
+	hideOnEscape = true,
+};
+
+-- localization.lua is listed AFTER this file in every .toc, so at the point
+-- the table above is built L is an empty table and L[key] would return the
+-- "[Not Found: ...]" placeholder -- and that placeholder would be baked into
+-- the popup for the rest of the session.  (This is why the CT_RESETOPTIONS
+-- popups earlier in this file hardcode English, and why the options panel
+-- gets away with L[...] -- module.frame() does not run until the player
+-- opens it.)  Resolve the text when the popup is shown instead.
+local function showReloadPrompt()
+	StaticPopupDialogs["CT_LIBRARY_RELOADUI"].text = L["CT_Library/SettingsImport/Actions/ReloadPrompt"];
+	StaticPopup_Show("CT_LIBRARY_RELOADUI");
+end
+
 local function import()
 	if ( fromChar and not InCombatLockdown() ) then
 		if (not module:getOption("canImport")) then return end; local charKey = module.getCharKey(); local options, success; local fromOptions;
 		for modnum, addon in ipairs(modules) do options = addon.options; if ( options and addon ~= module ) then fromOptions = options[fromChar]; if ( fromOptions and addonIsChecked(addon.name) and module:getOption("canImport") ) then options["CHAR-Unknown- Interim Backup"] = fromChar ~= "CHAR-Unknown- Temporary Backup" and options[charKey] or nil; options[charKey] = {}; lib:copyTable(fromOptions, options[charKey]); success = true; end end end
-		module:setOption("canImport", nil); if ( success ) then C_UI.Reload() else print(L["CT_Library/SettingsImport/NoAddonsSelected"]); end
+		module:setOption("canImport", nil); if ( success ) then showReloadPrompt() else print(L["CT_Library/SettingsImport/NoAddonsSelected"]); end
 	end
 end
 
@@ -2273,7 +2322,7 @@ local function delete()
 		for modnum, addon in ipairs(modules) do options = addon.options; if ( options and addon ~= module ) then fromOptions = options[fromChar]; if ( fromOptions and addonIsChecked(addon.name) and module:getOption("canDelete") ) then if (fromChar == module.getCharKey()) then options["CHAR-Unknown- Interim Backup"] = fromOptions; end; options[fromChar] = nil; success = true; end end end
 		module:setOption("canDelete", nil);
 		if ( success ) then
-			if (fromChar == module.getCharKey()) then C_UI.Reload() end
+			if (fromChar == module.getCharKey()) then showReloadPrompt() end
 			local count = populateAddonsList(fromChar);
 			if (count == 0) then importRealm = nil; if CT_LibraryDropdown0 and UIDropDownMenu_GetSelectedValue then importRealm2 = UIDropDownMenu_GetSelectedValue(CT_LibraryDropdown0); end; populateServerDropdown(); importRealm2 = nil; if (importPlayerCount == 0) then importRealm = nil; populateServerDropdown(); end end
 		else print(L["CT_Library/SettingsImport/NoAddonsSelected"]); end

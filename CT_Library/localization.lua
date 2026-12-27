@@ -61,6 +61,7 @@ L["CT_Library/SettingsImport/Actions/DeleteSelfNote"] = "Reset the current profi
 L["CT_Library/SettingsImport/Actions/ExportNote"] = "Manual copy/paste to another account"
 L["CT_Library/SettingsImport/Actions/Heading"] = "Select Action"
 L["CT_Library/SettingsImport/Actions/ImportNote"] = "Overwrite the current profile and /reload"
+L["CT_Library/SettingsImport/Actions/ReloadPrompt"] = "Your CTMod settings have been changed.\n\nThe user interface must be reloaded before they take effect."
 L["CT_Library/SettingsImport/AddOns/Heading"] = "Select AddOns"
 L["CT_Library/SettingsImport/Clipboard/AcceptTip"] = "Next step: select which AddOns to import"
 L["CT_Library/SettingsImport/Clipboard/AddOnMissingWarning"] = "Warning: the string includes a missing or inactive AddOn"
