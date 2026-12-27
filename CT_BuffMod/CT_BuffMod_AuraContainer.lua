@@ -567,9 +567,17 @@ local function reanchorContainer(windowId)
 		return;
 	end
 	c:ClearAllPoints();
-	if (not pcall(c.SetPoint, c, "TOPLEFT", a, "TOPLEFT", 0, 0)) then
+	-- ctAnchoredToAnchor records WHICH branch positioned the container. A container's own GetPoint()
+	-- returns secret values on Midnight -- not just secret coordinates, but a secret point name and
+	-- relativeTo, so nothing derived from them can even be printed (the whole chat line is suppressed as
+	-- "[hidden]"). This plain boolean of ours is therefore the only way to tell afterwards whether the
+	-- container really follows the anchor frame or is pinned to UIParent on the fallback path.
+	if (pcall(c.SetPoint, c, "TOPLEFT", a, "TOPLEFT", 0, 0)) then
+		c.ctAnchoredToAnchor = true;
+	else
 		local point, _, relPoint, x, y = a:GetPoint();
 		c:SetPoint(point or "TOPRIGHT", UIParent, relPoint or "TOPRIGHT", x or -20, y or -220);
+		c.ctAnchoredToAnchor = false;
 	end
 end
 
@@ -940,9 +948,12 @@ local function buildWindow(w)
 		local _, csrowH, csrowW = sizesFor(w.options);
 		c:SetSize(csrowW, csrowH);
 		c:ClearAllPoints();
-		if (not pcall(c.SetPoint, c, "TOPLEFT", a, "TOPLEFT", 0, 0)) then
+		if (pcall(c.SetPoint, c, "TOPLEFT", a, "TOPLEFT", 0, 0)) then
+			c.ctAnchoredToAnchor = true;	-- see reanchorContainer: our own flag, the frame's own point is secret
+		else
 			local pt, _, rp, x, y = a:GetPoint();
 			c:SetPoint(pt or "TOPRIGHT", UIParent, rp or "TOPRIGHT", x or -20, y or -220);
+			c.ctAnchoredToAnchor = false;
 		end
 		containers[id] = c;
 		applyGroups(c, w);
@@ -1107,6 +1118,33 @@ du:SetScript("OnEvent", function(_, event)
 	refreshTitles();
 end);
 
+-- Login catch-up. getWindows() reads CT_BuffMod's window list, which stays empty until the list object
+-- and each window's primaryObject exist -- and that can finish well after PLAYER_LOGIN on a cold start.
+-- This used to be three fixed passes that stopped at 3 seconds; if the list was still empty then, the
+-- windows were never built, with no error and nothing left to retrigger a build except the player editing
+-- a window by hand. So keep retrying on a widening schedule until something is actually built.
+--
+-- NOTE: this was written while chasing a report of the player window not appearing at login on Forever
+-- (2026-12-27). That symptom could NOT be reproduced afterwards -- not with one window, not on a fresh
+-- login -- so this is not a confirmed fix for it. It closes a real race regardless: the 3-second deadline
+-- was unretried and nothing else would have rebuilt the window.
+local CATCHUP_DELAYS = { 0.5, 1.5, 3, 5, 8, 12, 20, 30 };	-- ~80s in total, then stop trying
+local function catchUp(attempt)
+	refresh();
+	local delay = CATCHUP_DELAYS[attempt];
+	if (not delay or not (C_Timer and C_Timer.After)) then
+		return;
+	end
+	-- The first three passes ALWAYS run: besides the cold-start race they also cover a window created by
+	-- a path that fires no notify, which is what the original fixed passes were for. Only past those do we
+	-- keep going conditionally -- while nothing has been built at all, or until the schedule runs out. A
+	-- player with no windows configured therefore falls through the whole schedule once and then stops.
+	if (attempt >= 3 and (not isActive() or next(containers) ~= nil)) then
+		return;
+	end
+	C_Timer.After(delay, function() catchUp(attempt + 1); end);
+end
+
 local ev = CreateFrame("Frame");
 ev:RegisterEvent("PLAYER_LOGIN");
 ev:RegisterEvent("PLAYER_REGEN_ENABLED");
@@ -1124,12 +1162,7 @@ ev:SetScript("OnEvent", function(_, event)
 	-- flash of the legacy display we used to get while waiting a fixed delay. Staggered catch-up refreshes
 	-- cover windows that finish initialising a little later, or a creation path that fires no notify.
 	loginDone = true;
-	refresh();
-	if (C_Timer and C_Timer.After) then
-		C_Timer.After(0.5, refresh);
-		C_Timer.After(1.5, refresh);
-		C_Timer.After(3, refresh);
-	end
+	catchUp(1);
 end);
 
 -- /ctbuffac debug -- toggle the per-window group-dump logging (support diagnostic). The buff engine is
