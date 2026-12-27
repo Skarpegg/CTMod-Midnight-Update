@@ -6,7 +6,7 @@ All notable changes for the CTMod Midnight community port.
 > resemble WoW patch numbers but are not the same thing — CTMod 12.1.6, for example, is
 > the release that fixed a bug introduced by *WoW* patch 12.1.7.
 
-## [Unreleased]
+## [12.2.0] — 2026-12-27
 
 ### CT_Core
 - **New: tooltip appearance options.** Opacity, background texture, solid background
