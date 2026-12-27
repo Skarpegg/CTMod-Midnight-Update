@@ -1811,7 +1811,10 @@ objectHandlers.colorswatch = function(self, parent, name, virtual, option, alpha
 	normalTexture:SetTexture("Interface\\ChatFrame\\ChatFrameColorSwatch"); normalTexture:SetAllPoints(swatch); swatch:SetNormalTexture(normalTexture);
 	bg:SetColorTexture(1, 1, 1); bg:SetPoint("TOPLEFT", swatch, 1, -1); bg:SetPoint("BOTTOMRIGHT", swatch, 0, 1);
 	local color = self:getDisplayValue(option);
-	if ( color ) then normalTexture:SetVertexColor(color[1], color[2], color[3]); end
+	-- Check the contents, not just the table: a saved value in some other shape
+	-- (an older module's {r=,g=,b=}, say) would otherwise pass nil to
+	-- SetVertexColor and abort the whole options panel build.
+	if ( color and type(color[1]) == "number" ) then normalTexture:SetVertexColor(color[1], color[2] or 0, color[3] or 0); end
 	swatch.bg, swatch.normalTexture = bg, normalTexture; swatch.object, swatch.option, swatch.hasAlpha = self, option, alpha;
 	swatch:SetScript("OnLeave", colorSwatchOnLeave); swatch:SetScript("OnEnter", colorSwatchOnEnter); swatch:SetScript("OnClick", colorSwatchOnClick);
 	return swatch;
