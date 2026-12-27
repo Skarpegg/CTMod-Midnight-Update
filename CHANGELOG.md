@@ -6,6 +6,45 @@ All notable changes for the CTMod Midnight community port.
 > resemble WoW patch numbers but are not the same thing — CTMod 12.1.6, for example, is
 > the release that fixed a bug introduced by *WoW* patch 12.1.7.
 
+## [Unreleased]
+
+### CT_Core
+- **New: tooltip appearance options.** Opacity, background texture, solid background
+  colour, status-bar texture, and a Bottom/Top position for the health bar. Originally
+  contributed by **raineday** in
+  [issue #9](https://github.com/Skarpegg/CTMod-Midnight-Update/issues/9), reworked
+  before merging. LibSharedMedia is used when another addon supplies it, but is not
+  required and not bundled: without it the built-in textures are offered.
+- The built-in media tables are now the single source of truth for both the dropdown
+  contents and the path lookup, so the list offered and the paths resolvable cannot
+  drift apart. They previously could, which made "Blizzard Parchment" silently resolve
+  to nothing for anyone without LibSharedMedia.
+- `Interface\Tooltips\UI-Tooltip-Background` is a near-white *tintable* tile; drawn
+  untinted it gives a pale grey box rather than a tooltip. Backgrounds that need a tint
+  now get one, preferring the game's own `TOOLTIP_DEFAULT_BACKGROUND_COLOR`.
+- The background is applied by re-texturing Blizzard's own `NineSlice.Center` fill and
+  restoring the original on Default, rather than hiding it and drawing a replacement
+  underneath — which sat below the `BORDER` pieces and was never visible.
+- `SharedTooltip_SetBackdropStyle` is **not** tooltip-only; anything using the shared
+  tooltip backdrop calls it, micro-menu buttons included. Re-skinning is now limited to
+  frames CT_Core hooked itself, and `applyTooltipAlpha` refuses to paint an unmarked
+  frame at all.
+- The solid-background colour uses CT_Library's own `colorswatch` object rather than a
+  hand-built button, and its default is a mid grey rather than near-black.
+  `ColorPickerFrame` opens at the current colour's HSV *value*, so the original
+  near-black default pinned brightness at 9% and every hue the player picked came back
+  looking black — which is why picking a solid colour appeared to do nothing.
+- The tooltip mouse-offset in `CT_Core_Other.lua` now follows the health-bar position
+  instead of assuming the bar hangs below, and pushes the correction to the anchor
+  immediately. It was previously applied one tooltip late, and in "On Mouse
+  (stationary)" mode — which has no ticker to catch up — never corrected at all.
+
+### CT_Library
+- **Fixed: a malformed saved colour could abort the whole options panel build.** The
+  `colorswatch` handler tested only that the stored value was a table, so a value in
+  some other shape passed `nil` to `SetVertexColor` and took down every option below
+  it. It now checks the contents.
+
 ## [12.1.8] — 2026-12-27
 
 ### CT_Library

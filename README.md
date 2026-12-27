@@ -68,6 +68,14 @@ Classic flavour.
   Its purpose (splitting the main bar into movable pieces) is now native via Edit Mode.
 - **CT_RaidAssist / CT_UnitFrames** skip individual bar updates when a value is
   restricted in combat, rather than crashing.
+- **CT_Core's tooltip appearance options** apply to Blizzard's tooltips
+  (`GameTooltip` and friends), which is what CTMod's own tooltips use too. They do
+  **not** reach two other cases. Addons that substitute their own tooltip frames
+  (Armory and RareScanner both do) are governed by their own settings. And buff
+  tooltips in CT_BuffMod windows come from Blizzard's restricted aura system: that
+  frame is *forbidden*, so it is absent from `_G` and from `EnumerateFrames()`, and
+  no addon can style it. If a tooltip appears unaffected by these options, check
+  which frame it actually is before assuming a bug.
 
 See [`CHANGELOG.md`](CHANGELOG.md) for the full list of Midnight changes.
 

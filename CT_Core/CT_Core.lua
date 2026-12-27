@@ -169,17 +169,339 @@ local function slashCommand(msg) module:showModuleOptions(); end
 module:setSlashCmd(slashCommand, "/ctcore");
 
 --------------------------------------------
+-- Tooltip appearance
+--
+-- Opacity, background and status bar skinning, contributed by raineday (issue #9).
+--
+-- LibSharedMedia is used when some other addon provides it, but is deliberately
+-- not required and not bundled: without it we offer the built-in textures below.
+
+local LSM = LibStub and LibStub("LibSharedMedia-3.0", true);
+
+-- Built-in media. These tables are the single source of truth: the option
+-- dropdowns are generated from them, so the list we offer and the paths we can
+-- actually resolve cannot drift apart.
+local builtinBackgrounds = {
+	{ "Blizzard Tooltip",   "Interface\\Tooltips\\UI-Tooltip-Background" },
+	{ "Blizzard Dialog",    "Interface\\DialogFrame\\UI-DialogBox-Background" },
+	{ "Blizzard Parchment", "Interface\\AchievementFrame\\UI-Achievement-Parchment-Horizontal" },
+	{ "Solid",              "Interface\\Buttons\\WHITE8X8" },
+};
+
+local builtinBars = {
+	{ "Blizzard",                      "Interface\\TargetingFrame\\UI-StatusBar" },
+	{ "Blizzard Character Skills Bar", "Interface\\PaperDollInfoFrame\\UI-Character-Skills-Bar" },
+	{ "Blizzard Raid Bar",             "Interface\\RaidFrame\\Raid-Bar-Hp-Fill" },
+	{ "Solid",                         "Interface\\Buttons\\WHITE8X8" },
+};
+
+-- Media names differ in case and spacing between providers, so compare loosely.
+local function mediaKey(name)
+	return gsub(strlower(strtrim(name or "")), "%s+", "");
+end
+
+local function builtinLookup(tbl, name)
+	local target = mediaKey(name);
+	for _, entry in ipairs(tbl) do
+		if (mediaKey(entry[1]) == target) then
+			return entry[2];
+		end
+	end
+end
+
+local function builtinList(tbl)
+	local list = { "Default" };
+	for _, entry in ipairs(tbl) do
+		tinsert(list, entry[1]);
+	end
+	return list;
+end
+
+local function isDefaultMedia(name)
+	local key = mediaKey(name);
+	return key == "" or key == "default" or key == "none";
+end
+
+local function getTooltipBgPath(name)
+	if (isDefaultMedia(name)) then
+		return nil;
+	end
+	if (LSM) then
+		local path = LSM:Fetch("background", name, true)
+			or LSM:Fetch("background", strtrim(name), true)
+			or LSM:Fetch("statusbar", name, true);
+		if (path and path ~= "" and path ~= "None") then
+			return path;
+		end
+		local target = mediaKey(name);
+		for _, mediaType in ipairs({ "background", "statusbar" }) do
+			local tbl = LSM:HashTable(mediaType);
+			if (tbl) then
+				for k, v in pairs(tbl) do
+					if (v and v ~= "" and v ~= "None" and mediaKey(k) == target) then
+						return v;
+					end
+				end
+			end
+		end
+	end
+	return builtinLookup(builtinBackgrounds, name);
+end
+
+-- Some background textures are flat, near-white tiles meant to be coloured by
+-- whoever draws them -- UI-Tooltip-Background is one, which is why drawing it
+-- untinted gives a pale grey box instead of a tooltip.  Pictorial textures
+-- (parchment and the like) carry their own colour and must be left alone.
+local function getTooltipBgTint(name)
+	local key = mediaKey(name);
+	if (key == "solid") then
+		-- accept both the {r,g,b,a} the colorswatch saves and the older
+		-- {r=,g=,b=} shape, in case the migration below has not run yet
+		local c = module:getOption("tooltipBgColor");
+		if (type(c) == "table") then
+			return c[1] or c.r or 0.25, c[2] or c.g or 0.25, c[3] or c.b or 0.25;
+		end
+		return 0.25, 0.25, 0.25;
+	end
+	if (key == "blizzardtooltip") then
+		-- prefer the game's own value over a hardcoded guess
+		local c = TOOLTIP_DEFAULT_BACKGROUND_COLOR;
+		if (c and c.GetRGB) then
+			return c:GetRGB();
+		end
+		return 0.09, 0.09, 0.19;
+	end
+	return 1, 1, 1;
+end
+
+local function getTooltipBarPath(name)
+	if (isDefaultMedia(name)) then
+		return nil;
+	end
+	if (LSM) then
+		local path = LSM:Fetch("statusbar", name, true);
+		if (path and path ~= "" and path ~= "None") then
+			return path;
+		end
+	end
+	return builtinLookup(builtinBars, name);
+end
+
+-- The status bar lives outside the tooltip frame, below it by default.
+-- CT_Core_Other.lua nudges the mouse-anchored tooltip clear of the cursor and
+-- needs to know which edge the bar is on, so it reads tooltipBarPosition too.
+local function applyTooltipBarTexture(tip, barPath)
+	if (not tip) then return; end
+
+	local barPos = module:getOption("tooltipBarPosition") or 1;	-- 1 = Bottom, 2 = Top
+	local statusBar = tip.StatusBar or (tip.GetName and tip:GetName() and _G[tip:GetName() .. "StatusBar"]);
+
+	if (statusBar) then
+		if (barPath and statusBar.SetStatusBarTexture) then
+			statusBar:SetStatusBarTexture(barPath);
+		end
+		statusBar:ClearAllPoints();
+		if (barPos == 2) then
+			statusBar:SetPoint("BOTTOMLEFT", tip, "TOPLEFT", 3, 2);
+			statusBar:SetPoint("BOTTOMRIGHT", tip, "TOPRIGHT", -3, 2);
+		else
+			statusBar:SetPoint("TOPLEFT", tip, "BOTTOMLEFT", 3, -2);
+			statusBar:SetPoint("TOPRIGHT", tip, "BOTTOMRIGHT", -3, -2);
+		end
+	end
+
+	-- Embedded progress / experience / reputation bars inside tooltip lines
+	if (barPath and tip.GetChildren) then
+		for _, child in ipairs({ tip:GetChildren() }) do
+			if (child and child ~= statusBar and child.IsObjectType and child:IsObjectType("StatusBar") and child.SetStatusBarTexture) then
+				child:SetStatusBarTexture(barPath);
+			end
+		end
+	end
+end
+
+-- The tooltip's background is Blizzard's own NineSlice.Center texture, which is
+-- already parented, sized and layered for exactly this job.  The original version
+-- of this code hid Center and drew a replacement texture underneath it, which
+-- meant fighting the nine-slice layout, the parent chain and the BORDER
+-- sublevels -- and losing: the replacement reported itself visible while sitting
+-- behind the border pieces.  Re-texturing Center itself sidesteps all of that.
+--
+-- Its original look is remembered once, before we first touch it, so that
+-- switching back to Default restores rather than guesses.
+local function rememberTooltipCenter(center)
+	if (center.ctOriginalBg == nil) then
+		local r, g, b, a = center:GetVertexColor();
+		center.ctOriginalBg = {
+			atlas = (center.GetAtlas and center:GetAtlas()) or false,
+			texture = center:GetTexture(),
+			r = r or 1, g = g or 1, b = b or 1, a = a or 1,
+		};
+	end
+end
+
+local function paintTooltipCenter(center, bgPath, bgName, alpha)
+	rememberTooltipCenter(center);
+	if (type(bgPath) == "string" and C_Texture and C_Texture.GetAtlasInfo and C_Texture.GetAtlasInfo(bgPath)) then
+		center:SetAtlas(bgPath, false);
+	else
+		center:SetTexture(bgPath);
+		center:SetTexCoord(0, 1, 0, 1);
+	end
+	center:SetHorizTile(false);
+	center:SetVertTile(false);
+	center:SetDesaturated(mediaKey(bgName) == "blizzardparchment2");
+	local r, g, b = getTooltipBgTint(bgName);
+	center:SetVertexColor(r, g, b, alpha);
+	center:SetAlpha(alpha);
+	center:Show();
+end
+
+local function restoreTooltipCenter(center, alpha)
+	local o = center.ctOriginalBg;
+	if (o) then
+		if (o.atlas) then
+			center:SetAtlas(o.atlas, false);
+		else
+			center:SetTexture(o.texture);
+			center:SetTexCoord(0, 1, 0, 1);
+		end
+		center:SetDesaturated(false);
+		-- restore Blizzard's own tint; only the opacity is ours on Default
+		center:SetVertexColor(o.r, o.g, o.b, alpha);
+	end
+	center:SetAlpha(alpha);
+	center:Show();
+end
+
+local function applyTooltipAlpha(tip)
+	-- Never touch a frame we did not hook ourselves.  Several callers reach this
+	-- indirectly (script hooks, SharedTooltip_SetBackdropStyle), and painting a
+	-- frame once leaves a texture on it that nothing will ever clean up again.
+	if (not tip or not tip.ctTooltipSkinHooked) then return; end
+	local alpha = module:getOption("tooltipAlpha") or 1;
+	local bgName = module:getOption("tooltipBg") or "Default";
+	local bgPath = getTooltipBgPath(bgName);
+	local barName = module:getOption("tooltipBar") or "Default";
+	local barPath = getTooltipBarPath(barName);
+
+	if (tip.SetAlpha) then
+		tip:SetAlpha(1);
+	end
+
+	if (tip.NineSlice) then
+		if (tip.NineSlice.SetAlpha) then
+			tip.NineSlice:SetAlpha(1);
+		end
+
+		-- a texture an older build of this code may have left on the frame
+		if (tip.ctCustomBg) then
+			tip.ctCustomBg:Hide();
+		end
+
+		local center = tip.NineSlice.Center;
+		if (center) then
+			if (bgPath) then
+				paintTooltipCenter(center, bgPath, bgName, alpha);
+			else
+				restoreTooltipCenter(center, alpha);
+			end
+		end
+	elseif (tip.GetBackdropColor and tip.SetBackdropColor) then
+		local r, g, b = tip:GetBackdropColor();
+		tip:SetBackdropColor(r or 0.09, g or 0.09, b or 0.09, alpha);
+	end
+
+	applyTooltipBarTexture(tip, barPath);
+end
+
+-- Resolved on every call rather than cached, so a tooltip that does not exist
+-- yet at init still gets picked up later.  A plain table constructor is not used
+-- here: a nil in the middle of one truncates ipairs and silently skips the rest.
+-- Blizzard's visible tooltips.  CTMod does not need any entries of its own:
+-- everything the suite shows goes through GameTooltip (lib:displayTooltip uses
+-- it, and so do CT_BuffMod's aura tooltips).  The GameTooltip frames the modules
+-- create -- CT_BuffModTooltip, CT_BarModTooltip, CT_BarMod_ReagentScanner,
+-- CT_MailMod_BattlePetScanningTooltip -- are all hidden scanners, owned by
+-- WorldFrame with ANCHOR_NONE and read with NumLines(); skinning them would do
+-- nothing but cost time.
+local skinnableTooltipNames = {
+	"GameTooltip", "ItemRefTooltip", "ShoppingTooltip1", "ShoppingTooltip2",
+};
+
+local sharedBackdropHooked;
+local function updateTooltipAppearance()
+	for _, name in ipairs(skinnableTooltipNames) do
+		local tip = _G[name];
+		if (tip and tip.HookScript) then
+			-- mark first: applyTooltipAlpha refuses to paint an unmarked frame
+			if (not tip.ctTooltipSkinHooked) then
+				tip.ctTooltipSkinHooked = true;
+				tip:HookScript("OnShow", function(self)
+					applyTooltipAlpha(self);
+					if (C_Timer and C_Timer.After) then
+						C_Timer.After(0, function() applyTooltipAlpha(self); end);
+					end
+				end);
+				tip:HookScript("OnSizeChanged", applyTooltipAlpha);
+			end
+			applyTooltipAlpha(tip);
+		end
+	end
+
+	if (not sharedBackdropHooked and _G.SharedTooltip_SetBackdropStyle) then
+		sharedBackdropHooked = true;
+		-- SharedTooltip_SetBackdropStyle is not tooltip-only: anything using the
+		-- shared tooltip backdrop calls it, micro menu buttons included.  Re-skin
+		-- only the frames we hooked above, or we repaint half the UI.
+		hooksecurefunc("SharedTooltip_SetBackdropStyle", function(tip)
+			if (tip and tip.ctTooltipSkinHooked) then
+				applyTooltipAlpha(tip);
+			end
+		end);
+	end
+end
+
+-- CT_Core's init() can run before the other CTMod modules have created their
+-- tooltip frames, so sweep once more when everything has loaded.
+module:regEvent("PLAYER_LOGIN", updateTooltipAppearance);
+
+-- Single list of the options that re-skin the tooltip, so module:update() cannot
+-- fall out of step with the options panel.
+local tooltipAppearanceOptions = {
+	["tooltipAlpha"] = true,
+	["tooltipBg"] = true,
+	["tooltipBgColor"] = true,
+	["tooltipBar"] = true,
+	["tooltipBarPosition"] = true,
+};
+
+--------------------------------------------
 -- Options
 
 function module:update(optName, value)
 	self:modupdate(optName, value)
 	self:chatupdate(optName, value)
 	if optName == "minimapIcon" then showMinimap(value) end
+	if tooltipAppearanceOptions[optName] then updateTooltipAppearance() end
+end
+
+-- Early builds of the tooltip options stored this colour as {r=,g=,b=}.  The
+-- colorswatch object CT_Library provides stores {r,g,b,a} and indexes it
+-- numerically, so convert anything left in the old shape before the options
+-- panel is built from it.
+local function migrateTooltipBgColor()
+	local c = module:getOption("tooltipBgColor");
+	if (type(c) == "table" and c[1] == nil and type(c.r) == "number") then
+		module:setOption("tooltipBgColor", { c.r, c.g or 0.09, c.b or 0.09, 1 }, false);
+	end
 end
 
 function module:init()
 	self:modinit()
 	self:chatupdate("init")
+	migrateTooltipBgColor()
+	updateTooltipAppearance()
 	if self:getGameVersion() < 10 then
 		showMinimap(self:getOption("minimapIcon") ~= false)
 	else
@@ -570,7 +892,7 @@ module.frame = function()
 	
 	-- Tooltip Relocation
 	local tooltipOptionsObjects = {}; local tooltipOptionsValue = nil;
-	optionsAddBookmark("Tooltip", "TooltipHeading"); optionsAddObject(-20,   17, "font#tl:5:%y#v:GameFontNormalLarge#Custom Tooltip Position#i:TooltipHeading");
+	optionsAddBookmark("Tooltip", "TooltipHeading"); optionsAddObject(-20,   17, "font#tl:5:%y#v:GameFontNormalLarge#Custom Tooltip#i:TooltipHeading");
 	optionsAddObject(-15,   15, "font#tl:15:%y#v:ChatFontNormal#Tooltip location:");
 	optionsBeginFrame(14,   20, "dropdown#tl:110:%y#s:125:%s#o:tooltipRelocation#n:CTCoreDropdownTooltipRelocation#Default#On Mouse (stationary)#On Anchor#On Mouse (following)");
 		optionsAddScript("onupdate", function(self)
@@ -590,10 +912,107 @@ module.frame = function()
 	optionsEndFrame();
 	optionsAddObject( -6,   15, "font#tl:33:%y#v:ChatFontNormal#n:CTCoreTooltipAnchorDirectionLabel#Direction:");
 	optionsBeginFrame(14,   20, "dropdown#tl:110:%y#s:125:%s#o:tooltipAnchor:5#n:CTCoreDropdownTooltipAnchor#Top right#Top left#Bottom right#Bottom left#Top#Bottom"); optionsAddScript("onload", function(self) tinsert(tooltipOptionsObjects, { ["dropdown"] = self; ["text1"] = CTCoreTooltipAnchorDirectionLabel; [3] = true; }) end); optionsEndFrame();
-	optionsBeginFrame( 0,   26, "checkbutton#tl:30:%y#o:tooltipAnchorUnlock#n:CTCoreCheckboxTooltipAnchorUnlock#Unlock the anchor"); optionsAddScript("onload", function(self) tinsert(tooltipOptionsObjects, { ["button"] = self; ["text1"] = self.text; [3] = true; }) end); optionsEndFrame();
+	optionsAddObject( -6,   15, "font#tl:33:%y#v:ChatFontNormal#Health bar:");
+	optionsAddObject( 14,   20, "dropdown#tl:110:%y#s:125:%s#n:CTCoreDropdownTooltipBarPos#o:tooltipBarPosition:1#Bottom#Top");
+	optionsBeginFrame( -5,  26, "checkbutton#tl:30:%y#o:tooltipAnchorUnlock#n:CTCoreCheckboxTooltipAnchorUnlock#Unlock the anchor"); optionsAddScript("onload", function(self) tinsert(tooltipOptionsObjects, { ["button"] = self; ["text1"] = self.text; [3] = true; }) end); optionsEndFrame();
 	optionsAddObject(  50,  15, "font#tl:39:%y#n:CTCoreTooltipDistanceDescript#Distance from cursor:#" .. textColor1);
 	optionsBeginFrame(-10,  17, "slider#tl:75:%y#n:CTCoreTooltipDistance#o:tooltipDistance:0#Distance = <value>:Near:Far#0:60:1"); optionsAddScript("onload", function(self) tinsert(tooltipOptionsObjects, { ["button"] = self; ["text1"] = CTCoreTooltipDistanceText; ["text2"] = CTCoreTooltipDistanceLow; ["text3"] = CTCoreTooltipDistanceHight; ["text4"] = CTCoreTooltipDistanceDescript; [2] = true; [4] = true; }) end); optionsEndFrame();
 	optionsBeginFrame( -5,  26, "checkbutton#tl:30:%y#o:tooltipDisableFade#Hide tooltip when game starts to fade it"); optionsAddScript("onload", function(self) tinsert(tooltipOptionsObjects, { ["button"] = self; ["text1"] = self.text; [1] = true; [2] = true; [3] = true; }) end); optionsEndFrame();
+
+	-- Tooltip appearance
+	optionsAddObject(-15,   15, "font#tl:39:%y#Tooltip opacity:#" .. textColor1);
+	optionsBeginFrame(-12,  15, "slider#tl:55:%y#s:165:%s#n:CTCore_TooltipAlphaSlider#Opacity = <value>:0%:100%#0:1.0:0");
+		optionsAddScript("onload", function(slider)
+			local val = max(module:getOption("tooltipAlpha") or 1, 0);
+			slider.ready = false;
+			slider:SetValue(val);
+			_G[slider:GetName() .. "Text"]:SetText("Opacity: " .. floor(val * 100) .. "%");
+			slider.ready = true;
+		end);
+		optionsAddScript("onvaluechanged", function(slider, value)
+			local val = max(floor((value or slider:GetValue()) * 100) / 100, 0);
+			_G[slider:GetName() .. "Text"]:SetText("Opacity: " .. floor(val * 100) .. "%");
+			if (slider.ready) then
+				module:setOption("tooltipAlpha", val);
+			end
+		end);
+	optionsEndFrame();
+
+	-- Texture pickers.  These are hand-built UIDropDownMenu frames rather than
+	-- CT_Library's declarative "dropdown#..." objects because the list is not
+	-- known until run time: it comes from LibSharedMedia when another addon
+	-- supplies it, and from builtinList() otherwise.
+	local function addMediaDropdown(frameName, optionName, mediaTable, lsmType)
+		optionsAddScript("onload", function(frame)
+			-- reuse the frame if onload runs again, rather than orphaning the
+			-- old one and stealing its global name
+			local dd = _G[frameName] or CreateFrame("Frame", frameName, frame, "UIDropDownMenuTemplate");
+			dd:SetParent(frame);
+			dd:ClearAllPoints();
+			dd:SetPoint("TOPLEFT", frame, "TOPLEFT", -16, 2);
+			if (UIDropDownMenu_SetWidth) then
+				UIDropDownMenu_SetWidth(dd, 150);
+			end
+
+			local function getList()
+				if (LSM) then
+					local list = { "Default" };
+					for _, name in ipairs(LSM:List(lsmType)) do
+						if (name ~= "Default") then
+							tinsert(list, name);
+						end
+					end
+					return list;
+				end
+				return builtinList(mediaTable);
+			end
+
+			if (UIDropDownMenu_Initialize) then
+				UIDropDownMenu_Initialize(dd, function(self, level)
+					local current = module:getOption(optionName) or "Default";
+					for _, name in ipairs(getList()) do
+						local info = UIDropDownMenu_CreateInfo and UIDropDownMenu_CreateInfo() or {};
+						info.text = name;
+						info.value = name;
+						info.checked = (current == name);
+						info.func = function()
+							module:setOption(optionName, name);
+							if (UIDropDownMenu_SetText) then
+								UIDropDownMenu_SetText(dd, name);
+							end
+						end;
+						UIDropDownMenu_AddButton(info, level);
+					end
+				end);
+			end
+
+			if (UIDropDownMenu_SetText) then
+				UIDropDownMenu_SetText(dd, module:getOption(optionName) or "Default");
+			end
+		end);
+	end
+
+	optionsAddObject(-18,   15, "font#tl:39:%y#Tooltip experience bar texture:#" .. textColor1);
+	optionsBeginFrame(-6,   24, "frame#tl:55:%y#s:165:%s");
+		addMediaDropdown("CTCoreDropdownTooltipBar", "tooltipBar", builtinBars, "statusbar");
+	optionsEndFrame();
+
+	optionsAddObject(-18,   15, "font#tl:39:%y#Tooltip background:#" .. textColor1);
+	optionsBeginFrame(-6,   24, "frame#tl:55:%y#s:165:%s");
+		addMediaDropdown("CTCoreDropdownTooltipBg", "tooltipBg", builtinBackgrounds, "background");
+	optionsEndFrame();
+
+	-- CT_Library's own colorswatch object, rather than a hand-built button: it
+	-- already drives ColorPickerFrame (both the modern and the legacy API),
+	-- raises it above the control panel, and saves the value as {r,g,b,a}.
+	-- Swatch first, label after it with a +14 offset, as the other modules do.
+	-- The default is deliberately a mid grey rather than the near-black that suits
+	-- a tooltip: ColorPickerFrame opens at the current colour's HSV *value*, so a
+	-- 0.09 default pins brightness at 9% and every hue the player picks comes back
+	-- looking black.  No trailing "#true" here -- opacity is the separate tooltip
+	-- opacity slider's job, and only components 1-3 are read.
+	optionsAddObject(-10,   16, "colorswatch#tl:39:%y#s:16:16#o:tooltipBgColor:0.25,0.25,0.25,1");
+	optionsAddObject( 14,   15, "font#tl:64:%y#v:ChatFontNormal#Solid background colour");
 
 	-- Trading options
 	optionsAddBookmark("Trading", "TradingHeading"); optionsAddObject(-20,   17, "font#tl:5:%y#v:GameFontNormalLarge#Trading#i:TradingHeading");

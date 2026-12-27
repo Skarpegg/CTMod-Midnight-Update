@@ -897,11 +897,29 @@ tooltipMouseAnchor:SetSize(0.00001, 0.00001);
 tooltipMouseAnchor:SetIgnoreParentScale(true);
 
 local mouseUnitOffset = 0;
-local function updateMousePosition()	
-	local cx, cy = GetCursorPosition();		
-	if (cy) then	
+local function updateMousePosition()
+	local cx, cy = GetCursorPosition();
+	if (cy) then
 		tooltipMouseAnchor:SetPoint("BOTTOMLEFT", cx, cy + mouseUnitOffset);
 	end
+end
+
+-- The unit health bar is not inside the tooltip frame: it hangs off one edge of
+-- it -- below by default, above when CT_Core.lua's "Health bar" option is set to
+-- Top.  Whichever edge it is on, it covers the cursor when the tooltip opens on
+-- that same side, so shift the anchor to keep the cursor clear of it.
+--
+-- The offset has to be pushed to the anchor straight away: updateMousePosition()
+-- has already run by the time we get here, so leaving the new value for the next
+-- call would apply it one tooltip late (and in "On Mouse (stationary)" mode,
+-- where there is no ticker to catch up, never correct it at all).
+local function setMouseUnitOffset(tooltipIsAboveCursor)
+	if (module:getOption("tooltipBarPosition") == 2) then
+		mouseUnitOffset = tooltipIsAboveCursor and 0 or -10;
+	else
+		mouseUnitOffset = tooltipIsAboveCursor and 10 or 0;
+	end
+	updateMousePosition();
 end
 
 -- position the tooltip when it is not owned by something else
@@ -928,8 +946,13 @@ hooksecurefunc("GameTooltip_SetDefaultAnchor",
 				tooltip.ctIsHooked = true;
 				tooltip:HookScript("OnShow",
 					function() 
-						-- This information isn't known until the tooltip has appeared
-						mouseUnitOffset = tooltip:GetUnit() and mouseUnitOffset or 0;
+						-- This information isn't known until the tooltip has appeared.
+						-- No unit means no health bar, so no offset is needed; push
+						-- the correction to the anchor now rather than next time.
+						if (not tooltip:GetUnit()) then
+							mouseUnitOffset = 0;
+							updateMousePosition();
+						end
 					end
 				);
 				tooltip:HookScript("OnHide",
@@ -951,7 +974,7 @@ hooksecurefunc("GameTooltip_SetDefaultAnchor",
 						-(module:getOption("tooltipDistance") or 0),
 						-(module:getOption("tooltipDistance") or 0)
 					);
-					mouseUnitOffset = 0;
+					setMouseUnitOffset(false);
 				else								-- mouse is in bottom-right quadrant.
 					tooltip:SetOwner(
 						tooltipMouseAnchor,
@@ -959,7 +982,7 @@ hooksecurefunc("GameTooltip_SetDefaultAnchor",
 						-(module:getOption("tooltipDistance") or 0),
 						(module:getOption("tooltipDistance") or 0) 
 					);
-					mouseUnitOffset = 10;
+					setMouseUnitOffset(true);
 				end
 			else
 				if (cy/uiScale > UIParent:GetHeight()/2) then			-- mouse is in top-left quadrant
@@ -969,7 +992,7 @@ hooksecurefunc("GameTooltip_SetDefaultAnchor",
 						 20 + (module:getOption("tooltipDistance") or 0),
 						-20 - (module:getOption("tooltipDistance") or 0)
 					);
-					mouseUnitOffset = 0;
+					setMouseUnitOffset(false);
 				else								-- mouse is in bottom-left quadrant
 					tooltip:SetOwner(
 						tooltipMouseAnchor,
@@ -977,7 +1000,7 @@ hooksecurefunc("GameTooltip_SetDefaultAnchor",
 						(module:getOption("tooltipDistance") or 0),
 						(module:getOption("tooltipDistance") or 0)
 					);
-					mouseUnitOffset = 10;
+					setMouseUnitOffset(true);
 				end
 			end
 		elseif (option == 3) then
