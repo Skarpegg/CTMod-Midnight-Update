@@ -6,6 +6,40 @@ All notable changes for the CTMod Midnight community port.
 > resemble WoW patch numbers but are not the same thing — CTMod 12.1.6, for example, is
 > the release that fixed a bug introduced by *WoW* patch 12.1.7.
 
+## [12.2.1] — 2026-12-28
+
+### CT_BarMod
+- **Fixed: a Lua error at login.** `MainMenuBar` no longer exists in 12.0 (Midnight) —
+  it was renamed `MainActionBar`, and its buttons moved into
+  `MainActionBarButtonContainer<n>` children. CT_BarMod dereferenced the old global
+  unguarded, so anyone with "Disable the default main action bar" ticked got
+  `attempt to perform indexed assignment on global 'MainMenuBar' (a nil value)` on every
+  login. The bar is now resolved through a single helper that accepts either name, and
+  the attribute driver is applied to the parent frame, since bar 1 spans more than one
+  container.
+- The same stale global was dereferenced in `hideExtraBar()`. That path would have
+  thrown the moment an extra bar was un-hidden. A missing `MainMenuBar` is now treated
+  as "bar state satisfied", leaving the `SHOW_MULTI_ACTIONBAR_*` flags to decide alone —
+  `MainActionBar` is deliberately *not* substituted there, as it has no `.state` field
+  and every bar would stay hidden.
+- **Behaviour change: "Disable the default main action bar" is now conditional.** It is
+  ignored unless CT_BarMod's bar 1 or bar 12 is enabled. Because the option was inert on
+  Midnight for as long as the global was missing, the combination "option ticked, every
+  replacement bar disabled" sat harmlessly in saved settings — and fixing the error
+  above would otherwise have sprung it on upgrade, dropping players into the world with
+  no action bar at all and no obvious connection to a CTMod update. The options panel
+  states the dependency under the checkbox, and toggling bar 1 or bar 12 now
+  re-evaluates it immediately.
+- The three duplicated copies of the hide/restore driver logic were collapsed into one
+  `updateDefaultActionBarVisibility()`, so the login path and the live-toggle path
+  cannot drift apart.
+
+### Known issues
+- CT_BottomBar has the same `MainMenuBar` assumption throughout, including at file scope
+  in `CT_BottomBar_MainMenu.lua`. It is untouched here: every file is commented out of
+  `CT_BottomBar.toc` and the module does not load on retail, so a partial fix would be
+  untested dead code. It needs doing as a whole whenever that module is revived.
+
 ## [12.2.0] — 2026-12-27
 
 ### CT_Core
