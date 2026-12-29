@@ -1,3 +1,35 @@
+CT_Core (12.2.1) 2026-12-28
+Consolidated release of the Midnight tracker development builds through Fix80.
+
+OBJECTIVES TRACKER
+- Replacement Midnight objectives tracker with independent width (180-600) and height (160-1600), lock/unlock, optional screen clamping, and Downward or Upward growth.
+- Separate whole-tracker expand/collapse button, per-quest disclosure buttons and Collapse quests checkbox, with visibility options. Default, Grow / Shrink and Keep Height policies control the window height when all quests are collapsed.
+- Watched quests can be grouped by zone, putting the current zone first. The selected tracked quest can be pinned nearest the tracker title, with a navigation arrow, including across zone changes.
+- Auto-track the most recently accepted quest is enabled by default. Left-click selects/tracks a quest and synchronizes map tracking where supported; right-click opens its map details. A quest-control tooltip can be shown or hidden.
+- Usable quest-item icons can appear on the left or right of objectives; item icons remain available beside titles when quests are collapsed.
+- When the tracker hides in combat, usable quest items and supported progress bars remain near the tracker anchor, then return to their regular positions after combat. Secure item actions respect combat restrictions.
+- Progress-bar objectives use the game's available progress API and update while tracked, including in the separate combat display.
+
+APPEARANCE AND TEXT
+- Independent tracker background texture, solid color, opacity and border controls. Includes built-in and available LibSharedMedia backgrounds.
+- Bundled CT_Mod Skinner integration supports the tracker backdrop and border and defers backdrop styling to the active Skinner settings.
+- Independent zone heading text size (8-32 pt, default 12), quest title text size (8-32 pt, default 12), objective text size (8-32 pt, default 11), and objective bullet size (8-32 pt, default 24).
+- Compact quest layout with a 0-16 text-padding slider (default 1); rows remeasure wrapped text, large bullets, quest items and progress bars.
+- Separate Default, Gradient and Custom Gradient color modes for objective bullets, progress bars and quest-level difficulty tags.
+- Four horizontal color swatches per custom gradient. Custom bullets sample the continuous completion palette; custom progress bars reveal a fixed, smooth left-to-right gradient. Quest level colors reflect relative difficulty rather than objective completion.
+- Live bullet, progress bar and quest level previews reflect their respective color modes and custom palettes.
+
+SOUND AND OPTIONS
+- Independent objective-changed, objective-complete, quest-completion and quest-starting-item sound choices; available LibSharedMedia/game sounds and speaker-icon previews. Alerts default to Off.
+- Consistent tracker slider and dropdown sizing, including the objective, title and zone text sliders, independent bullet size, and padding.
+- The scrollable guide contains 38 unnumbered, title-case option/preview headings in panel order, without the redundant introduction and extra tracker instructions.
+- The guide dynamically follows the main CTMod options pane in width and height. Its 12 pt text reflows as width changes; both scroll ranges update and subsequent controls move with the guide height.
+
+RELEASE AND COMPATIBILITY
+- Consolidates the previous 12.2.0 tracker fixes through Fix80; no additional gameplay changes relative to Fix80.
+- CTMod module manifests now report 12.2.1; existing game Interface declarations, saved variable names, settings and separately versioned Skinner metadata are preserved.
+- Lua syntax, archive integrity and simulated tracker/options layout behavior were checked during development. Live in-game verification is still required.
+
 CT_Core (12.2.0, merged Fix17)
 - Added a Tracker background dropdown using the tooltip's existing media picker and built-in background list (Default, Blizzard Tooltip, Blizzard Dialog, Blizzard Parchment, Solid).
 - Lists registered LibSharedMedia backgrounds when available, in addition to the built-in tracker choices. Saved selections fall back to the original solid background if their media provider is unavailable.
