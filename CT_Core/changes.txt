@@ -1,3 +1,48 @@
+CT_Core (12.2.0, merged Fix17)
+- Added a Tracker background dropdown using the tooltip's existing media picker and built-in background list (Default, Blizzard Tooltip, Blizzard Dialog, Blizzard Parchment, Solid).
+- Lists registered LibSharedMedia backgrounds when available, in addition to the built-in tracker choices. Saved selections fall back to the original solid background if their media provider is unavailable.
+- Tracker background media, solid color and opacity are saved independently of tooltip settings. Default/Solid use the selected tracker color; other artwork retains its native colors (Blizzard Tooltip uses its native tint).
+- A persistent background texture supports both texture files and atlas names, retains the original tracker border, and applies opacity once without affecting text or item icons.
+- All existing tracker behavior and options are preserved.
+
+CT_Core (12.2.0, merged Fix16)
+- Completed objectives now have a green bullet rendered two font-size points larger than incomplete bullets; objective text size is unchanged and wrapped text uses a hanging indent.
+- Level labels use the original five-tier difficulty colors (gray, green, yellow, orange, red) compared with the character's level. The game's reported difficulty level is preferred, with its fixed-level trivial range determining the green/gray boundary.
+- Difficulty labels refresh after leveling up, and the existing Display quest levels option continues to control level-label visibility. Quest title color remains gold.
+- All existing tracker options, item buttons and combat-hide behavior are unchanged.
+
+CT_Core (12.2.0, merged Fix15)
+- Added independent options to show or hide the Collapse quests checkbox (including its title-bar label) and the whole-tracker expand/collapse button.
+- Automatically expands the full tracker when its own collapse button is disabled, avoiding a stranded collapsed window.
+- Expands all individual quest objectives when both per-quest disclosure buttons and the Collapse quests checkbox are disabled, so no objectives are stranded in a collapsed state.
+- Defaults preserve both controls; the settings persist through CT_Library and apply immediately.
+
+CT_Core (12.2.0, merged Fix14)
+- Added a Quest item position dropdown with Left and Right choices. Objective text and collapsed quest titles reserve space on the chosen side; the secure click regions follow the icons.
+- Added an option to show or hide individual quest expand/collapse buttons, reclaiming their title space when hidden.
+- Defaults retain the previous right-side item placement and visible individual buttons. Both settings are saved per character through CT_Library.
+- The tracker-wide collapse button, Collapse quests checkbox, map clicks, backdrop settings and combat hide behavior remain independent and unchanged.
+
+CT_Core (12.2.0, merged Fix13)
+- Replaced the modern Objectives Tracker's original RGBA selector with the same RGB color-swatch control used for tooltip background color, with its own independent setting.
+- Added a separate 0–100% tracker backdrop opacity slider, preserving alpha when selecting a color.
+- Migrates any saved tracker backdrop color and opacity from Fix12 and earlier; new profiles start with neutral gray at 72% opacity.
+- Existing tooltip color controls and quest item functionality are unchanged.
+
+CT_Core (12.2.0, merged Fix12)
+- Shows the game's usable quest items at the right of their objectives, or next to the title when the individual quest is collapsed.
+- Adds item icons, charge counts, hover tooltips and secure out-of-combat left-click shortcuts; reserves space to avoid covering objective text.
+- Uses an independent secure click layer, with a combat state driver, so the existing combat-hide logic remains unprotected. Item art stays visible but shortcuts are disabled during combat when the tracker is configured to remain visible.
+- Updates shortcuts as quest watches, completion or bag contents change; tracks scroll, drag and resize.
+
+CT_Core (12.2.0, merged Midnight tracker)
+- Integrated the Fix11 replacement Objectives Tracker into CTMod 12.2.0, retaining existing 12.2.0 fixes.
+- Added tracker width and height sliders, backdrop color and opacity, lock/unlock and optional screen clamping.
+- Added a tracker-wide expand/collapse button, independent per-quest controls, and the Collapse quests checkbox.
+- Clicking a quest title opens its quest details on the map where supported; optional quest levels are shown in the custom tracker.
+- Combat hiding defaults to enabled unless explicitly disabled, uses combat transition events, avoids quest redraws while hidden, and restores prior visibility after combat.
+- Suppresses the default objective tracker when it becomes available.
+
 CT_Core (12.0.0) 2026-06-22
 - Update for WoW: Midnight (interface 120000)
 - Fixed an error showing the minimap button / settings (SetIsUnrestricted guard)

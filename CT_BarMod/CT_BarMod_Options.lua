@@ -16,66 +16,6 @@
 
 local module = select(2, ...);
 
--- Blizzard's main action bar frame.
--- 12.0 (Midnight) renamed MainMenuBar to MainActionBar and moved the buttons
--- into MainActionBarButtonContainer<n> children, so hiding the bar means
--- hiding the parent: there is more than one container. Returns nil on a
--- client that has neither, so callers must still tolerate its absence.
-local function getMainActionBar()
-	return MainMenuBar or MainActionBar;
-end
-
--- The CT_BarMod bars that can stand in for Blizzard's main action bar:
--- bar 1 (group 10) carries actions 1-12 directly, bar 12 (group 12) is the
--- paging action bar that mirrors them.
-local mainBarReplacements = { 10, 12 };
-
--- True when the user has asked for Blizzard's main bar to be hidden AND has a
--- CT_BarMod bar left to replace it. Hiding it with neither enabled leaves the
--- player with no action bar at all, which is never what the option means --
--- and until 12.2.1 the option was inert on Midnight, so that combination sat
--- harmlessly in saved settings and would otherwise spring on upgrade.
-local function shouldHideDefaultActionBar()
-	if (not module:getOption("disableDragonflightActionBar")) then
-		return false;
-	end
-	for i = 1, #mainBarReplacements do
-		if (module:getOption("showGroup" .. mainBarReplacements[i]) ~= false) then
-			return true;
-		end
-	end
-	return false;
-end
-
-local function registerVisibilityDriver(afterCombat, bar, driver)
-	if (afterCombat) then
-		module:afterCombat(RegisterAttributeDriver, bar, "state-visibility", driver);
-	else
-		RegisterAttributeDriver(bar, "state-visibility", driver);
-	end
-end
-
--- Apply or lift the state driver that hides Blizzard's main action bar.
--- Call this whenever either half of the condition above can have changed.
-local function updateDefaultActionBarVisibility(afterCombat)
-	local bar = getMainActionBar();
-	if (not bar) then
-		-- No Blizzard main bar on this client; nothing to hide.
-		return;
-	end
-	if (shouldHideDefaultActionBar()) then
-		bar.ctBarHidden = true;
-		if (bar.ctBBHiddenInDragonriding) then
-			registerVisibilityDriver(afterCombat, bar, bar.ctBBHiddenInVehicle and "hide" or "[overridebar] show; [vehicleui] show; hide");
-		else
-			registerVisibilityDriver(afterCombat, bar, bar.ctBBHiddenInVehicle and "[bonusbar:5] show; hide" or "[bonusbar:5] show; [overridebar] show; [vehicleui] show; hide");
-		end
-	elseif (bar.ctBarHidden) then
-		bar.ctBarHidden = nil;
-		registerVisibilityDriver(afterCombat, bar, "[overridebar] hide; [vehicleui] hide; show");
-	end
-end
-
 -- End Initialization
 --------------------------------------------
 
@@ -1581,8 +1521,6 @@ module.frame = function()
 					optionsAddTooltip({"Disable the default main action bar#"..textColor3, "CT_BottomBar has additional options affecting the action bar.#"..textColor1})
 				end
 			optionsEndFrame()
-
-			optionsAddObject(  3, 3*14, "font#t:0:%y#s:0:%s#l:55:0#r#Ignored unless bar 1 or bar 12 is enabled, so that turning every bar off cannot leave you without an action bar.#" .. textColor2 .. ":l");
 		elseif (CT_BottomBar) then
 			-- Don't show this option if CT_BottomBar is not loaded.
 			-- This option only works if CT_BottomBar 4.008 or greater is loaded.
@@ -2440,15 +2378,6 @@ module.optionUpdate = function(self, optName, value)
 			CT_BarMod_UpdateGroupVisibility(localGroupId);
 		end
 
-		-- Enabling or disabling a bar that can replace Blizzard's main action
-		-- bar changes whether we are allowed to hide it.
-		for i = 1, #mainBarReplacements do
-			if (localGroupId == mainBarReplacements[i]) then
-				updateDefaultActionBarVisibility(true);
-				break;
-			end
-		end
-
 		-- Update key binding override
 		if (group) then
 			if (
@@ -2641,7 +2570,17 @@ module.optionUpdate = function(self, optName, value)
 			CT_BottomBar.updateOptionFromOutside("disableDragonflightActionBar", value)
 			preventLoop = nil
 		end
-		updateDefaultActionBarVisibility(true);
+		if value then
+			MainMenuBar.ctBarHidden = true
+			if MainMenuBar.ctBBHiddenInDragonriding then
+				module:afterCombat(RegisterAttributeDriver, MainMenuBar, "state-visibility", MainMenuBar.ctBBHiddenInVehicle and "hide" or "[overridebar] show; [vehicleui] show; hide")
+			else
+				module:afterCombat(RegisterAttributeDriver, MainMenuBar, "state-visibility", MainMenuBar.ctBBHiddenInVehicle and "[bonusbar:5] show; hide" or "[bonusbar:5] show; [overridebar] show; [vehicleui] show; hide")
+			end
+		elseif MainMenuBar.ctBarHidden then
+			MainMenuBar.ctBarHidden = nil
+			module:afterCombat(RegisterAttributeDriver, MainMenuBar, "state-visibility", "[overridebar] hide; [vehicleui] hide; show")
+		end
 
 	elseif (
 		optName == "hideExtraBar3" or
@@ -2835,7 +2774,14 @@ module.optionUpdate = function(self, optName, value)
 				end
 				preventLoop = nil
 			end
-			updateDefaultActionBarVisibility(false);
+			if module:getOption("disableDragonflightActionBar") then
+				MainMenuBar.ctBarHidden = true
+				if MainMenuBar.ctBBHiddenInDragonriding then
+					RegisterAttributeDriver(MainMenuBar, "state-visibility", MainMenuBar.ctBBHiddenInVehicle and "hide" or "[overridebar] show; [vehicleui] show; hide")
+				else
+					RegisterAttributeDriver(MainMenuBar, "state-visibility", MainMenuBar.ctBBHiddenInVehicle and "[bonusbar:5] show; hide" or "[bonusbar:5] show; [overridebar] show; [vehicleui] show; hide")
+				end
+			end
 		end
 	end
 
