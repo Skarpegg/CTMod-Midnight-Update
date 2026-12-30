@@ -2643,12 +2643,6 @@ local function applyControlPanelLayout(frame)
 		frame.ctLayoutGrip = frame.ctResizeGrip;
 	end
 	frame.width, frame.height = width, height;
-	-- Keep the grip clear of the options scrollbar. UIPanelScrollFrameTemplate
-	-- puts its down button at the bottom of the bar, which lands roughly 23 to
-	-- 41 points in from the panel's right edge; a grip anchored further in than
-	-- that covers the button and swallows the click.
-	if ( frame.ctResizeGrip ) then frame.ctResizeGrip:ClearAllPoints(); frame.ctResizeGrip:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -3, 3); end
-	frame.width = width; frame.height = height;
 end
 
 local function installControlPanelResizer(frame)
