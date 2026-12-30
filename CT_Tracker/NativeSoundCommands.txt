@@ -1,51 +1,54 @@
-/run PlaySound(23404, "Master") -- Auto-quest complete (UI_AUTO_QUEST_COMPLETE): Automatic quest completion alert.
-/run PlaySound(416, "Master") -- Classic Murloc Aggro: Iconic classic Murloc aggro gurgle ("Mrglglglgl!")
-/run PlaySound(417, "Master") -- Classic Murloc Attack Pool: Plays one of the 3 classic Murloc attack sounds at random
-/run PlaySound(420, "Master") -- Classic Murloc Death: Classic Murloc death sound effect
-/run PlaySound(414, "Master") -- Classic Murloc Fidget2 Pool: Plays classic idle Murloc gurgles (mMurlocFidget2a / 2b) at random
-/run PlaySound(418, "Master") -- Classic Murloc Wound Pool: Plays one of the 3 classic Murloc hit/wound sounds at random
-/run PlaySoundFile(555997, "Master") -- mMurlocAggroA: Murloc aggro vocalization variation A
-/run PlaySoundFile(555992, "Master") -- mMurlocAggroB: Murloc aggro vocalization variation B
-/run PlaySoundFile(556006, "Master") -- mMurlocAggroC: Murloc aggro vocalization variation C
-/run PlaySoundFile(556000, "Master") -- mMurlocAggroOld: Classic original Murloc aggro gurgle
-/run PlaySoundFile(556003, "Master") -- mMurlocAttackA: Murloc melee attack sound variation A
-/run PlaySoundFile(556004, "Master") -- mMurlocAttackB: Murloc melee attack sound variation B
-/run PlaySoundFile(556005, "Master") -- mMurlocAttackC: Murloc melee attack sound variation C
-/run PlaySoundFile(555993, "Master") -- mMurlocFidget2a: Murloc idle fidget gurgle 2A
-/run PlaySoundFile(556002, "Master") -- mMurlocFidget2b: Murloc idle fidget gurgle 2B
-/run PlaySoundFile(556001, "Master") -- mMurlocFidget3a: Murloc idle fidget gurgle 3A
-/run PlaySoundFile(555998, "Master") -- mMurlocPreAggroA: Murloc pre-aggro warning gurgle
-/run PlaySoundFile(555999, "Master") -- mMurlocWoundA: Murloc hit/wound sound variation A
-/run PlaySoundFile(555996, "Master") -- mMurlocWoundB: Murloc hit/wound sound variation B
-/run PlaySoundFile(555994, "Master") -- mMurlocWoundC: Murloc hit/wound sound variation C
-/run PlaySound(348529, "Master") -- Murloc Aggro A Expanded Pool: Expanded pool containing classic & deep-sea Murloc vocalizations
-/run PlaySound(23615, "Master") -- Murloc Greeting Pool: Plays one of the 3 Murloc greeting/fidget clips at random
-/run PlaySound(7514, "Master") -- Peon Back To Work Pool: Plays PeonYes1, PeonYes4, or PeonYesAttack1 at random
-/run PlaySound(7194, "Master") -- Peon Greetings Pool: Plays one of the 4 classic Peon greeting lines (What1-What4) at random
-/run PlaySound(7516, "Master") -- Peon Greetings2 Pool: Plays a random mix of Lazy Peon greeting and pissed lines
-/run PlaySound(7195, "Master") -- Peon Pissed Pool: Plays one of the 4 classic annoyed Peon lines (Pissed1-Pissed4) at random
-/run PlaySoundFile(558132, "Master") -- PeonBuildingComplete1: "Work complete!" (Also SoundKitID: 6199)
-/run PlaySound(6199, "Master") -- PeonBuildingComplete1 (SoundKit): "Work complete!"
-/run PlaySoundFile(558133, "Master") -- PeonPissed1: "Whaaat?"
-/run PlaySoundFile(558144, "Master") -- PeonPissed2: "Me busy. Leave me alone!"
-/run PlaySoundFile(558142, "Master") -- PeonPissed3: "No time for play."
-/run PlaySoundFile(558146, "Master") -- PeonPissed4: "Me not that kind of orc!" (Also SoundKitID: 6291)
-/run PlaySound(6291, "Master") -- PeonPissed4 (SoundKit): "Me not that kind of orc!"
-/run PlaySoundFile(558137, "Master") -- PeonReady1: "Ready to work."
-/run PlaySoundFile(558141, "Master") -- PeonWhat1: "Yes?"
-/run PlaySoundFile(558134, "Master") -- PeonWhat2: "Hmm?"
-/run PlaySoundFile(558143, "Master") -- PeonWhat3: "What you want?" (Also SoundKitID: 6195)
-/run PlaySound(6195, "Master") -- PeonWhat3 (SoundKit): "What you want?"
-/run PlaySoundFile(558135, "Master") -- PeonWhat4: "Something need doing?"
-/run PlaySoundFile(558136, "Master") -- PeonYes1: "I can do that."
-/run PlaySoundFile(558147, "Master") -- PeonYes3: "Work, work."
-/run PlaySoundFile(558140, "Master") -- PeonYes4: "Okey dokey."
-/run PlaySoundFile(558145, "Master") -- PeonYesAttack1: "Kill 'em!"
-/run PlaySoundFile(567400, "Master") -- Quest Added (iQuestActivate.ogg): Quest accepted notification.
-/run PlaySoundFile(567439, "Master") -- Quest Completed (iQuestComplete.ogg): Quest completion / turn-in fanfare.
-/run PlaySoundFile(567459, "Master") -- Quest Failed (igQuestFailed.ogg): Quest failure notification.
-/run PlaySound(877, "Master") -- Quest select (IG_QUEST_LIST_SELECT): Quest list selection sound.
-/run PlaySound(878, "Master") -- Quest turn-in (IG_QUEST_LIST_COMPLETE): Quest list completion sound.
-/run PlaySound(8960, "Master") -- Ready check (READY_CHECK): Group ready-check alert.
-/run PlaySound(856, "Master") -- Soft click (IG_MAINMENU_OPTION_CHECKBOX_ON): Interface checkbox activation.
-/run PlaySound(73277, "Master") -- World quest complete (UI_WORLDQUEST_COMPLETE): World quest completion alert.
+To run this command copy the full run command and paste it into the chat box.
+
+
+/run PlaySound(23404, "Master")             -- Auto-quest complete (UI_AUTO_QUEST_COMPLETE): Automatic quest completion alert.
+/run PlaySound(416, "Master")               -- Classic Murloc Aggro: Iconic classic Murloc aggro gurgle ("Mrglglglgl!")
+/run PlaySound(417, "Master")               -- Classic Murloc Attack Pool: Plays one of the 3 classic Murloc attack sounds at random
+/run PlaySound(420, "Master")               -- Classic Murloc Death: Classic Murloc death sound effect
+/run PlaySound(414, "Master")               -- Classic Murloc Fidget2 Pool: Plays classic idle Murloc gurgles (mMurlocFidget2a / 2b) at random
+/run PlaySound(418, "Master")               -- Classic Murloc Wound Pool: Plays one of the 3 classic Murloc hit/wound sounds at random
+/run PlaySoundFile(555997, "Master")        -- mMurlocAggroA: Murloc aggro vocalization variation A
+/run PlaySoundFile(555992, "Master")        -- mMurlocAggroB: Murloc aggro vocalization variation B
+/run PlaySoundFile(556006, "Master")        -- mMurlocAggroC: Murloc aggro vocalization variation C
+/run PlaySoundFile(556000, "Master")        -- mMurlocAggroOld: Classic original Murloc aggro gurgle
+/run PlaySoundFile(556003, "Master")        -- mMurlocAttackA: Murloc melee attack sound variation A
+/run PlaySoundFile(556004, "Master")        -- mMurlocAttackB: Murloc melee attack sound variation B
+/run PlaySoundFile(556005, "Master")        -- mMurlocAttackC: Murloc melee attack sound variation C
+/run PlaySoundFile(555993, "Master")        -- mMurlocFidget2a: Murloc idle fidget gurgle 2A
+/run PlaySoundFile(556002, "Master")        -- mMurlocFidget2b: Murloc idle fidget gurgle 2B
+/run PlaySoundFile(556001, "Master")        -- mMurlocFidget3a: Murloc idle fidget gurgle 3A
+/run PlaySoundFile(555998, "Master")        -- mMurlocPreAggroA: Murloc pre-aggro warning gurgle
+/run PlaySoundFile(555999, "Master")        -- mMurlocWoundA: Murloc hit/wound sound variation A
+/run PlaySoundFile(555996, "Master")        -- mMurlocWoundB: Murloc hit/wound sound variation B
+/run PlaySoundFile(555994, "Master")        -- mMurlocWoundC: Murloc hit/wound sound variation C
+/run PlaySound(348529, "Master")            -- Murloc Aggro A Expanded Pool: Expanded pool containing classic & deep-sea Murloc vocalizations
+/run PlaySound(23615, "Master")             -- Murloc Greeting Pool: Plays one of the 3 Murloc greeting/fidget clips at random
+/run PlaySound(7514, "Master")              -- Peon Back To Work Pool: Plays PeonYes1, PeonYes4, or PeonYesAttack1 at random
+/run PlaySound(7194, "Master")              -- Peon Greetings Pool: Plays one of the 4 classic Peon greeting lines (What1-What4) at random
+/run PlaySound(7516, "Master")              -- Peon Greetings2 Pool: Plays a random mix of Lazy Peon greeting and pissed lines
+/run PlaySound(7195, "Master")              -- Peon Pissed Pool: Plays one of the 4 classic annoyed Peon lines (Pissed1-Pissed4) at random
+/run PlaySoundFile(558132, "Master")        -- PeonBuildingComplete1: "Work complete!" (Also SoundKitID: 6199)
+/run PlaySound(6199, "Master")              -- PeonBuildingComplete1 (SoundKit): "Work complete!"
+/run PlaySoundFile(558133, "Master")        -- PeonPissed1: "Whaaat?"
+/run PlaySoundFile(558144, "Master")        -- PeonPissed2: "Me busy. Leave me alone!"
+/run PlaySoundFile(558142, "Master")        -- PeonPissed3: "No time for play."
+/run PlaySoundFile(558146, "Master")        -- PeonPissed4: "Me not that kind of orc!" (Also SoundKitID: 6291)
+/run PlaySound(6291, "Master")              -- PeonPissed4 (SoundKit): "Me not that kind of orc!"
+/run PlaySoundFile(558137, "Master")        -- PeonReady1: "Ready to work."
+/run PlaySoundFile(558141, "Master")        -- PeonWhat1: "Yes?"
+/run PlaySoundFile(558134, "Master")        -- PeonWhat2: "Hmm?"
+/run PlaySoundFile(558143, "Master")        -- PeonWhat3: "What you want?" (Also SoundKitID: 6195)
+/run PlaySound(6195, "Master")              -- PeonWhat3 (SoundKit): "What you want?"
+/run PlaySoundFile(558135, "Master")        -- PeonWhat4: "Something need doing?"
+/run PlaySoundFile(558136, "Master")        -- PeonYes1: "I can do that."
+/run PlaySoundFile(558147, "Master")        -- PeonYes3: "Work, work."
+/run PlaySoundFile(558140, "Master")        -- PeonYes4: "Okey dokey."
+/run PlaySoundFile(558145, "Master")        -- PeonYesAttack1: "Kill 'em!"
+/run PlaySoundFile(567400, "Master")        -- Quest Added (iQuestActivate.ogg): Quest accepted notification.
+/run PlaySoundFile(567439, "Master")        -- Quest Completed (iQuestComplete.ogg): Quest completion / turn-in fanfare.
+/run PlaySoundFile(567459, "Master")        -- Quest Failed (igQuestFailed.ogg): Quest failure notification.
+/run PlaySound(877, "Master")               -- Quest select (IG_QUEST_LIST_SELECT): Quest list selection sound.
+/run PlaySound(878, "Master")               -- Quest turn-in (IG_QUEST_LIST_COMPLETE): Quest list completion sound.
+/run PlaySound(8960, "Master")              -- Ready check (READY_CHECK): Group ready-check alert.
+/run PlaySound(856, "Master")               -- Soft click (IG_MAINMENU_OPTION_CHECKBOX_ON): Interface checkbox activation.
+/run PlaySound(73277, "Master")             -- World quest complete (UI_WORLDQUEST_COMPLETE): World quest completion alert.
