@@ -34,6 +34,21 @@ All notable changes for the CTMod Midnight community port.
   `updateDefaultActionBarVisibility()`, so the login path and the live-toggle path
   cannot drift apart.
 
+### CT_Library
+- **Fixed: the options scroll-down button could not be clicked.** The control panel's
+  resize grip was 24×24 anchored 6 points in from the bottom-right corner, with
+  `SetHitRectInsets(-8, -8, -8, -8)` — negative insets *expand* the clickable area, so
+  it accepted clicks roughly 38 points in from the right edge and 38 up from the
+  bottom, on strata `DIALOG` above everything. `UIPanelScrollFrameTemplate` puts its
+  down button around 23 to 41 points in from the right edge, entirely inside that
+  area. This affected every module's settings panel, not just CT_Core's. The grip is
+  now 16×16 anchored 3 points in with no hit expansion, which costs no panel width or
+  height.
+- Documented the asymmetric anchor conversion in `stopMovable`: it only runs on the
+  second and later moves of a frame, and its x term mixes frame and UIParent
+  coordinate spaces. Behaviour is unchanged — the note exists so the next person to
+  look does not have to re-derive it.
+
 ### Known issues
 - CT_BottomBar has the same `MainMenuBar` assumption throughout, including at file scope
   in `CT_BottomBar_MainMenu.lua`. It is untouched here: every file is commented out of
