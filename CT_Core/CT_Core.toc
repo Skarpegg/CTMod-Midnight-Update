@@ -12,5 +12,4 @@
 CT_Core.lua
 CT_Core_Chat.lua
 CT_Core_Other.lua
-CT_Core_TrackerSounds.lua
 localization.lua

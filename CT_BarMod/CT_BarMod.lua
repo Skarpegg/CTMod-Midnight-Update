@@ -269,26 +269,32 @@ local function hideExtraBar(page, hide)
 
 			-- Restore the frame to its proper visibility state.
 			-- Based on code in MultiActionBar_Update() in MultiActionBars.lua
+			-- MainMenuBar.state is a Classic-era field and MainMenuBar itself
+			-- is gone from 12.0 (Midnight). Where there is no MainMenuBar there
+			-- is no bar state to consult, so treat the test as satisfied and
+			-- let the SHOW_MULTI_ACTIONBAR_* flags decide on their own. Do not
+			-- substitute MainActionBar here: it has no .state, so every bar
+			-- would stay hidden.
 			if (page == 6) then
-				if ( SHOW_MULTI_ACTIONBAR_1 and MainMenuBar.state=="player" ) then
+				if ( SHOW_MULTI_ACTIONBAR_1 and (not MainMenuBar or MainMenuBar.state=="player") ) then
 					MultiBarBottomLeft:Show();
 				else
 					MultiBarBottomLeft:Hide();
 				end
 			elseif (page == 5) then
-				if ( SHOW_MULTI_ACTIONBAR_2 and MainMenuBar.state=="player") then
+				if ( SHOW_MULTI_ACTIONBAR_2 and (not MainMenuBar or MainMenuBar.state=="player")) then
 					MultiBarBottomRight:Show();
 				else
 					MultiBarBottomRight:Hide();
 				end
 			elseif (page == 3) then
-				if ( SHOW_MULTI_ACTIONBAR_3 and MainMenuBar.state=="player") then
+				if ( SHOW_MULTI_ACTIONBAR_3 and (not MainMenuBar or MainMenuBar.state=="player")) then
 					MultiBarRight:Show();
 				else
 					MultiBarRight:Hide();
 				end
 			else -- if (page == 4) then
-				if ( SHOW_MULTI_ACTIONBAR_3 and SHOW_MULTI_ACTIONBAR_4 and MainMenuBar.state=="player") then
+				if ( SHOW_MULTI_ACTIONBAR_3 and SHOW_MULTI_ACTIONBAR_4 and (not MainMenuBar or MainMenuBar.state=="player")) then
 					MultiBarLeft:Show();
 				else
 					MultiBarLeft:Hide();

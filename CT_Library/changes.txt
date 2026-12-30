@@ -1,7 +1,23 @@
-CT_Library (12.2.1) 2026-12-28
-- Coordinated CTMod Midnight release through Fix80: all bundled CTMod modules now report version 12.2.1 in their Retail, Classic and Cataclysm manifests.
-- The CT_Core tracker description guide uses the existing resizable CTMod options pane; no CT_Library runtime code has changed from Fix80.
-- Existing game Interface declarations, dependencies, saved variables and separate Skinner version are preserved. See CT_Core/changes.txt for the consolidated tracker release notes.
+CTMod 12.2.1 - Library maintenance rebuild (2026-12-29)
+- Merge the latest CT_Core, standalone CT_Tracker and privacy-filtered profile library into all 14 addon folders.
+- Remove unused declarations and redundant private initialization checks.
+- Fix afterCombat queue replay, preserve nil arguments, and release references after execution.
+- Keep event dispatch stable while listeners register or unregister; preserve unknown-event protection and internal panel notifications.
+- Fix slash alias matching, completed timer cleanup, default panel builder and first-load secure hook.
+- Guard invalid module selection, use visible-row mapping, and explicitly unregister only Core chat's own initialization callback.
+- Fix three invalid BarMod flyout texture paths; retain the existing client-specific TOCs, plus both old and newer Classic/Cata BottomBar interface tags.
+- Preserve standalone Tracker settings, sounds, migration, Help, and settings-only import/export. No Skinner integration.
+- Validation: 93 Lua files parsed, 17 XML files parsed, 42 TOCs checked for referenced files; mocked library, control panel, Tracker and privacy tests passed. Live WoW not tested.
+
+CT_Library (12.2.1) - Settings sharing merge
+- Restore validated CTMODv1 export/import strings, legacy compatibility, clipboard dialogs and original button placement.
+- Restore settings-only privacy filters and preserve local private records on external imports.
+- Add standalone CT_Tracker settings/native sound whitelist and support older combined Core profiles.
+- Preserve current Help grouping and panel resizing.
+
+CT_Library (12.2.1) 2026-12-29
+- Group a disabled or missing Tracker with unavailable BarMod/BottomBar on a single red not-installed row; enabled Tracker retains its alphabetical position.
+- Preserve the full Help content height for scrolling, including Tracker and Viewport.
 
 CT_Library (12.0.0) 2026-06-22
 - Update for WoW: Midnight (interface 120000)
