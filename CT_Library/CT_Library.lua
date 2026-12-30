@@ -2032,7 +2032,11 @@ local function applyControlPanelLayout(frame)
 		if ( options.scrollchild ) then options.scrollchild:SetWidth(max(300, width - 360)); options.scrollchild:SetHeight(max(450, height - 45)); end
 		if ( options.scroll ) then options.scroll:ClearAllPoints(); options.scroll:SetPoint("TOPLEFT", options, 0, 4); options.scroll:SetPoint("BOTTOMRIGHT", options, -26, -10); options.scroll:UpdateScrollChildRect(); end
 	end
-	if ( frame.ctResizeGrip ) then frame.ctResizeGrip:ClearAllPoints(); frame.ctResizeGrip:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -6, 6); end
+	-- Keep the grip clear of the options scrollbar. UIPanelScrollFrameTemplate
+	-- puts its down button at the bottom of the bar, which lands roughly 23 to
+	-- 41 points in from the panel's right edge; a grip anchored further in than
+	-- that covers the button and swallows the click.
+	if ( frame.ctResizeGrip ) then frame.ctResizeGrip:ClearAllPoints(); frame.ctResizeGrip:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -3, 3); end
 	frame.width = width; frame.height = height;
 end
 
@@ -2040,9 +2044,12 @@ local function installControlPanelResizer(frame)
 	if ( not frame or frame.ctResizableInstalled ) then return end
 	frame.ctResizableInstalled = true; frame:SetResizable(true);
 	if frame.SetResizeBounds then frame:SetResizeBounds(maxWidth, maxHeight, resizeMaxWidth, resizeMaxHeight); elseif frame.SetMinResize and frame.SetMaxResize then frame:SetMinResize(maxWidth, maxHeight); frame:SetMaxResize(resizeMaxWidth, resizeMaxHeight); end
-	local grip = CreateFrame("Button", nil, frame); grip:SetSize(24, 24); grip:SetNormalTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Up"); grip:SetHighlightTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Highlight"); grip:SetPushedTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Down");
+	local grip = CreateFrame("Button", nil, frame); grip:SetSize(16, 16); grip:SetNormalTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Up"); grip:SetHighlightTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Highlight"); grip:SetPushedTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Down");
 	grip:SetScript("OnMouseDown", function() frame:StartSizing("BOTTOMRIGHT"); end); grip:SetScript("OnMouseUp", function() frame:StopMovingOrSizing(); applyControlPanelLayout(frame); end);
-	grip:EnableMouse(true); grip:SetFrameStrata("DIALOG"); grip:SetFrameLevel(frame:GetFrameLevel() + 20); grip:SetHitRectInsets(-8, -8, -8, -8);
+	-- Zero hit insets: negative values EXPAND the clickable area, and the old
+	-- -8 on every side pushed it back over the scrollbar that the smaller grip
+	-- and its corner anchor now avoid.
+	grip:EnableMouse(true); grip:SetFrameStrata("DIALOG"); grip:SetFrameLevel(frame:GetFrameLevel() + 20); grip:SetHitRectInsets(0, 0, 0, 0);
 	grip:SetScript("OnEnter", function(self) GameTooltip:SetOwner(self, "ANCHOR_LEFT"); GameTooltip:SetText("Resize", 1, 0.82, 0, 1, true); GameTooltip:AddLine("Drag to resize the CT control panel.", 1, 1, 1, true); GameTooltip:Show(); end);
 	grip:SetScript("OnLeave", function() GameTooltip:Hide(); end); frame.ctResizeGrip = grip;
 	frame:HookScript("OnSizeChanged", function(self) applyControlPanelLayout(self); end); applyControlPanelLayout(frame);
