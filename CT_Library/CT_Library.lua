@@ -1063,6 +1063,28 @@ function lib:stopMovable(id)
 	frame:StopMovingOrSizing();
 	frame:SetUserPlaced(false);
 
+	-- NOTE ON THE ANCHOR CONVERSION BELOW. Dragging leaves WoW free to pick a
+	-- new anchor point, so a frame the user moved can come back anchored to any
+	-- corner. The conversion normalises bottom-corner anchors to a BOTTOM
+	-- (centre-relative) anchor before saving.
+	--
+	-- It is deliberately left as-is, but it is asymmetric in two ways worth
+	-- knowing before anyone changes it:
+	--
+	--  1. It only runs when a saved position already EXISTS, i.e. on the second
+	--     and later moves of a frame. The first move stores whatever GetPoint
+	--     returned, unconverted. So a bar moved once can stay anchored to a
+	--     screen edge while the same bar moved twice becomes centre-relative --
+	--     and those two track different things when the resolution or UI scale
+	--     changes: an edge anchor follows the edge, a centre anchor does not.
+	--  2. The x term mixes coordinate spaces: frame:GetLeft() is in the frame's
+	--     own (scaled) space while UIParent:GetWidth() is in UIParent's, and the
+	--     result is then multiplied by the frame's scale. The two cancel out at
+	--     scale 1, which is the usual case, but not for a scaled frame.
+	--
+	-- Making it consistent -- converting on every save, or on none -- would
+	-- change how every CTMod module remembers its positions, so it should not
+	-- be done casually or without testing across modules.
 	local pos = self:getOption(id);
 	if ( pos ) then
 		self:clearTable(pos);
