@@ -10,7 +10,6 @@
 ## IconTexture: Interface\Addons\CT_Library\Images\minimapIcon
 
 Libs\LibStub\LibStub.lua
-Libs\TaintLess.xml
 Libs\LibDeflate.lua
 Libs\Ace3\AceSerializer-3.0.lua
 

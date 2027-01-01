@@ -1,3 +1,9 @@
+CT_Library (12.2.1) 2026-12-31
+- Removed the bundled TaintLess compatibility shim and all load references.
+- Added validated settings-only clipboard import/export, with legacy string import support.
+- Filtered private records, character/realm identifiers and unsupported data; preserve local private records on clipboard import.
+- Added complete-string length/checksum validation and coalesced clipboard validation; preserved local profile and backup transfer behavior.
+
 CT_Library (12.0.0) 2026-06-22
 - Update for WoW: Midnight (interface 120000)
 - Added shared Midnight compatibility helpers on CT_Library: safeValue (secret-value sanitizer), safeBool (secret-boolean sanitizer), getSpellName, DebuffTypeColor fallback, getMerchantItemInfo, isSpellOverlayed
