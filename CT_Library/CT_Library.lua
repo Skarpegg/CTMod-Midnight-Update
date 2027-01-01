@@ -1337,6 +1337,416 @@ function lib:deserializeTable(text)
 end
 
 -----------------------------------------------
+do
+	-- Profile strings: versioned printable encoding, with length and full
+	-- checksum. Continue accepting the original CTMod codec for old exports.
+	do
+		function lib:encodeProfileString(profile)
+			local deflate = LibStub:GetLibrary("LibDeflate");
+			local serialized = self:serializeTable(profile);
+			if not serialized then return nil; end
+			local compressed = self:compress(serialized);
+			if not compressed then return nil; end
+			local payload = deflate:EncodeForPrint(compressed);
+			return ("CTMODv1:%d:%.0f:%s"):format(#payload, self:hash(payload), payload);
+		end
+
+		function lib:decodeProfileString(text)
+			if type(text) ~= "string" then return nil, "invalid"; end
+			-- Whitespace and line-wrap artifacts are never part of either alphabet.
+			-- Both codecs use printable ASCII. Skip four normalization passes
+			-- for the usual intact clipboard string.
+			if text:find("[^!-~]") then
+				text = text:gsub("%s+", ""):gsub("\194\160", ""):gsub("\226\128\139", ""):gsub("^\239\187\191", "");
+			end
+			if #text < 2 then return nil, "empty"; end
+			local compressed;
+			if text:sub(1, 8) == "CTMODv1:" then
+				local length, checksum, payload = text:match("^CTMODv1:(%d+):(%d+):([A-Za-z0-9()]*)$");
+				if not length then return nil, "checksum"; end
+				length = tonumber(length); checksum = tonumber(checksum);
+				if not length or length < 1 or length > 1000000000 then return nil, "checksum"; end
+				if #payload ~= length then return nil, "length", length, #payload; end
+				if not checksum or self:hash(payload) ~= checksum then return nil, "checksum"; end
+				compressed = LibStub:GetLibrary("LibDeflate"):DecodeForPrint(payload);
+			else
+				-- Old CTMod exports have a one-character checksum followed by bytes
+				-- in the original 38..101 printable alphabet.
+				if text:find("[^&-e]") then return nil, "checksum"; end
+				-- The legacy decoder already checks its checksum.
+				compressed = self:decode256From64(text);
+				if not compressed then return nil, "checksum"; end
+			end
+			if not compressed then return nil, "invalid"; end
+			local serialized = self:decompress(compressed);
+			local profile = self:deserializeTable(serialized);
+			if type(profile) ~= "table" then return nil, "invalid"; end
+			return profile;
+		end
+	end
+
+	local function atMostKeys(source, limit)
+		local key = next(source);
+		for i = 1, limit do
+			if key == nil then return true; end
+			key = next(source, key);
+		end
+		return key == nil;
+	end
+
+	-- Strict settings-only sharing schema for CTMod 12.2.1.
+	-- Export never scans profile/alt lists or copies arbitrary keys or text.
+	-- Defer all schema tables until the first sharing operation.
+	local getFields, scalar, buffWindows;
+	local function initializeSchema()
+		local declarations = {
+			CT_BarMod = [=[
+backdropShow|barColumns|barFaded|barFadedCombat|barFlipHorizontal|barFlipVertical|barHideInCombat|
+barHideInOverride|barHideInPetBattle|barHideInVehicle|barHideNotCombat|barMouseover|barNumToShow|
+barOpacity|barPaging|barScale|barSpacing|barVisibility|buttonLock|buttonLockKey|clampFrames|
+clickDirection|clickIncluded|colorLack|cooldownFontColor|cooldownFontSize|cooldownFontStyleName|
+cooldownFontStyleNum|cooldownFontTypeName|cooldownFontTypeNum|defbarHideTooltip|defbarSetUnitAttributes|
+defbarShowActionText|defbarShowBindings|defbarShowCooldown|defbarShowRange|defbarShowRecharge|
+disableDefaultActionBar|disableDragonflightActionBar|disableIconIntro|displayActionText|displayBindings|
+displayCount|displayRangeDot|displayRecharge|dragHideTooltip|dragOnTop|dragTransparent|flyoutDirection|
+hideExtraBar3|hideExtraBar4|hideExtraBar5|hideExtraBar6|hideGlow|hideGrid|hideTooltip|
+minimumCooldownToBling|newZoneAbilities|onMouseDown|orientation|pageAdvanced|pageAltKey|pageBasic|
+pageCtrlKey|pageShiftKey|pullForwardChallengeMode|pullForwardCovenantSanctum|shiftFocus|shiftFocusOffset|
+shiftMultiCast|shiftParty|shiftPartyOffset|shiftPet|shiftPetOffset|shiftPossess|shiftShapeshift|
+showCTBottomBar|showGroup|skinID|skinMasque|skinNumber|unitAttribute1|unitAttribute2|unitAttribute3|
+useNonEmptyNormal|vehicleHideOther|visAdvanced|visBasic|
+]=],
+			CT_BottomBar = [=[
+bagsBarHideBags|bagsBarSpacing|barOpacity|barScale|barSpacing|clampFrames|customStatusBarHideArtifact|
+customStatusBarHideAzerite|customStatusBarHideExp|customStatusBarHideHonor|customStatusBarHideReputation|
+customStatusBarWidth|disableDefaultActionBar|disableDragonflightActionBar|
+disableDragonflightActionBarInVehicle|disableDragonflightActionBarWhileDragonriding|dragHideTooltip|
+enable|expBarHideAtMaxLevel|expBarHideBorder|expBarHideDivisions|expBarNumDivisions|expBarShowMaxLevelBar|
+expBarWidth|exprepAltBorder|exprepAltDivisions|extraBarScale|extraBarTexture|hideGryphons|
+hideMenuAndBagsBackground|hideTexturesBackground|microButtonSpacing|orientation|petBarOpacity|petBarScale|
+petBarSpacing|petbattleHideEnabledBars|repBarCoverExpBar|repBarHideBorder|repBarHideDivisions|
+repBarHideNoRep|repBarNumDivisions|repBarWidth|rescaleMicroButtons|showCTBarMod|showGroup|showLions|
+vehicleBarAimButtons|vehicleHideEnabledBars|vehicleHideFrame|
+]=],
+			CT_BuffMod = [=[
+acDispellableOnly|acDurationWarn|acMaxCount|acShowTitle|backgroundColor|bgColorAURA|bgColorBUFF|bgColorCONSOLIDATED|
+bgColorDEBUFF|bgColorITEM|buffEngine|buffSize1|buffSize2|buffSpacing|buttonStyle|clampWindow|colorBuffs1|
+colorCodeBackground1|colorCodeDebuffs1|colorCodeIcons1|colorCodeIcons2|consolidateDurationMinutes|
+consolidateDurationSeconds|consolidateFractionPercent|consolidateThresholdMinutes|consolidateThresholdSeconds|
+consolidatedColor|consolidatedHideTimer|dataSide2|detailWidth1|disableTooltips|disableWindow|durationFormat1|
+durationFormat2|durationLocation1|enableExpiration|expirationCastOnly|expirationSound|expirationTime1|
+expirationTime2|expirationTime3|flashTime|fontSize|groupByPriority|hideBlizzardBuffs|hideBlizzardConsolidated|
+hideBlizzardEnchants|layoutType|lockWindow|maxWraps|nameJustifyNoTime1|nameJustifyWithTime1|normalIconBorder1|
+normalIconBorder2|playerUnsecure|rightAlign1|separateOwn|separateZero|showBackground|showBorder|showBuffTimer1|
+showDays1|showDays2|showNames1|showTimerBackground1|showTimers1|showTimers2|sortDirection|sortMethod|sortSeq1|
+sortSeq2|sortSeq3|sortSeq4|sortSeq5|spacingFromIcon2|spacingOnLeft1|spacingOnRight1|timeJustifyNoName1|unitType|
+useCustomBackgroundColor|userEdgeBottom|userEdgeLeft|userEdgeRight|userEdgeTop|vehicleBuffs|visAdvanced|visBasic|
+visHideInCombat|visHideInVehicle|visHideNotCombat|visHideNotVehicle|visShow|windowBackgroundColor|windowOptionsList|
+wrapAfter|wrapSpacing|
+]=],
+			CT_Core = [=[
+CTCore_WatchFrameScale|MOVABLE-CASTINGBARANCHOR2|MOVABLE-CASTINGBARHELPER|MOVABLE-TICKMOD|MOVABLE-TOOLTIPANCHOR|
+MOVABLE-WATCHFRAME|MOVABLE-ctBagBar|MOVABLE-ctMicroMenuBar|MOVABLE-movableLossOfControlFrame|auctionAltClickItem|
+blockBankTrades|blockDuels|cameraDistanceMaxZoomFactor|castingTimers|castingbarEnabled|castingbarMovable|chatArrows|
+chatClamping|chatDisableFading|chatEditHideBorder|chatEditHideFocus|chatEditMove|chatEditPosition|chatFadeDuration|
+chatMinMaxSize|chatResizeEnabled|chatResizeEnabled1|chatResizeEnabled2|chatResizeEnabled3|chatResizeEnabled4|
+chatResizeMouseover|chatScrolling|chatSticky|chatTimeVisible|disableBagAutomation|dragLossOfControlFrame|
+enableCustomBagMenuBars|friendsMicroButton|hideGryphons|hideWorldMap|merchantAltClickItem|minimapIcon|minimapX|
+minimapY|moveLossOfControlFrame|powerbaraltEnabled|powerbaraltModifier|powerbaraltMovable|powerbaraltShowAnchor|
+questLevels|showCustomBagMenuAnchors|showLossOfControlFrame|tickMod|tickModFormat|tickModLock|tooltipAlpha|
+tooltipAnchor|tooltipAnchorUnlock|tooltipBar|tooltipBarPosition|tooltipBg|tooltipBgColor|tooltipDisableFade|
+tooltipDistance|tooltipRelocation|tradeAltClickAdd|tradeAltClickOpen|watchHeight|watchWidth|
+watchframeAddMinimizeButton|watchframeBackground|watchframeChangeWidth|watchframeClamped|
+watchframeEnabled|watchframeLocked|watchframeShowBorder|watchframeShowTooltip|
+]=],
+			CT_MailMod = [=[
+MOVABLE-MAILLOG|autoCompleteFilters|blockTrades|closeAllBags|hideLogButton|inboxRangeNew|inboxSenderNew|
+inboxShowExpiry|inboxShowInbox|inboxShowLong|inboxShowMailbox|inboxShowNumbers|logColor|logDeletedMail|
+logOpenedMail|logReturnedMail|logSentMail|logWindowScale|mailLogWidth|openAllBags|openBackpack|openNoBags|printLog|
+saveLog|sendmailAltClickItem|sendmailAutoCompleteAccount|sendmailAutoCompleteFriends|sendmailAutoCompleteGroup|
+sendmailAutoCompleteGuild|sendmailAutoCompleteInteracted|sendmailAutoCompleteOnline|sendmailAutoCompleteUse|
+sendmailProtectFocus|showCheckboxes|showMoneyChange|toolMultipleItems|toolSelectMsg|
+]=],
+			CT_MapMod = [=[
+CT_MapMod_AlphaZoomedIn|CT_MapMod_AlphaZoomedOut|CT_MapMod_AutoGatherHerbs|CT_MapMod_AutoGatherOre|
+CT_MapMod_HerbNoteDisplay|CT_MapMod_HerbNoteSize|CT_MapMod_IncludeRandomSpawns|CT_MapMod_MapButton_Anchor|
+CT_MapMod_MapButton_OffX|CT_MapMod_MapResetButtonPlacement|CT_MapMod_OreNoteDisplay|CT_MapMod_OreNoteSize|
+CT_MapMod_OverwriteGathering|CT_MapMod_ShowCursorCoordsOnMap|CT_MapMod_ShowMapResetButton|
+CT_MapMod_ShowOnFlightMaps|CT_MapMod_ShowPlayerCoordsOnMap|CT_MapMod_ShowUnreachableFlightPaths|
+CT_MapMod_UserNoteDisplay|CT_MapMod_UserNoteSize|
+]=],
+			CT_PartyBuffs = [=[
+buffSize|buffType|debuffBorder|debuffSize|debuffType|layout|numBuffs|numDebuffs|numPetBuffs|
+]=],
+			CT_RaidAssist = [=[
+CTRAFrames_ClickCast_Target|CTRAFrames_ClickCast_ToggleMenu|CTRAFrames_ClickCast_UseCliqueAddon|
+CTRAFrames_EnableFrames|CTRAFrames_HideBlizzardDefaultFrames|CTRAFrames_NumEnabledWindows|
+CTRA_ClickCast_Target|CTRA_ClickCast_ToggleMenu|CTRA_ExtendReadyChecks|CTRA_MonitorDurability|
+CTRA_ShareDurability|
+]=],
+			CT_Timer = [=[
+hideBG|position|showSeconds|showTimer|
+]=],
+			CT_Viewport = [=[
+CTVP_SuppressLoadingMessage|color|savedViewport|
+]=],
+		};
+		-- Values are restricted to the shape used by the actual option, not just
+		-- filtered for likely names. No user-supplied keys or free text are copied.
+		local function set(list)
+			local out = {};
+			for token in list:gmatch("[^|\r\n]+") do out[token] = true; end
+			return out;
+		end
+		-- Fixed ranges are expanded only when that module is actually shared.
+		-- Never derive valid option names from imported keys or arbitrary patterns.
+		local fields = {};
+		local function addIndexed(out, prefix, count, suffix)
+			for i = 1, count do out[prefix .. i .. (suffix or "")] = true; end
+		end
+		local function buildFields(addon, out)
+			if addon == "CT_BarMod" then
+				addIndexed(out, "MOVABLE-", 144);
+				addIndexed(out, "MOVABLE-GROUP", 12);
+				addIndexed(out, "flyoutDirection", 144);
+				for prefix in ([=[
+barColumns|barFaded|barFadedCombat|barFlipHorizontal|barFlipVertical|barHideInCombat|barHideInOverride|
+barHideInPetBattle|barHideInVehicle|barHideNotCombat|barMouseover|barNumToShow|barOpacity|barPaging|
+barScale|barSpacing|barVisibility|orientation|pageAltKey|pageCtrlKey|pageShiftKey|showGroup|
+]=]):gmatch("[^|\r\n]+") do addIndexed(out, prefix, 12); end
+			elseif addon == "CT_RaidAssist" then
+				addIndexed(out, "MOVABLE-CTRAWindow", 8);
+				for suffix in ([=[
+AuraFilterCombat|AuraFilterNoCombat|BorderThickness|ColorBackground|ColorBackgroundClass|
+ColorBackgroundDeadOrGhost|ColorBorder|ColorBorderBeyondRange|ColorBorderClass|ColorReadyCheckNotReady|
+ColorReadyCheckWaiting|ColorUnitFullHealthCombat|ColorUnitFullHealthNoCombat|ColorUnitZeroHealthCombat|
+ColorUnitZeroHealthNoCombat|EnablePowerBar|EnableTargetFrame|GrowLeft|GrowUpward|HealthBarAsBackground|
+HorizontalSpacing|Orientation|PlayerFrameScale|RemovableDebuffColor|ShowBossAuras|ShowDeathKnights|
+ShowDemonHunters|ShowDruids|ShowDuplicatesOnceOnly|ShowGroup1|ShowGroup2|ShowGroup3|ShowGroup4|ShowGroup5|
+ShowGroup6|ShowGroup7|ShowGroup8|ShowGroupLabels|ShowHeals|ShowHealthText|ShowHunters|ShowIncomingHeals|
+ShowMages|ShowMelee|ShowMonks|ShowMyself|ShowPaladins|ShowPets|ShowPriests|ShowRange|ShowReverseCooldown|
+ShowRogues|ShowShamans|ShowTanks|ShowTotalAbsorbs|ShowWarlocks|ShowWarriors|TargetHealth|TargetPower|
+VerticalSpacing|WrapAfter|
+]=]):gmatch("[^|\r\n]+") do addIndexed(out, "CTRAWindow", 8, "_" .. suffix); end
+			elseif addon == "CT_BottomBar" then
+				for name in ([=[
+Action Bar Arrows|Bags Bar|Class Bar|Classic Key Ring Button|Classic Performance Bar|Experience Bar|
+Extra Bar|Flight Bar|Framerate Bar|Menu Bar|MultiCastBar|Pet Bar|Possess Bar|Reputation Bar|Stance Bar|
+Status Bar|Talking Head|Vehicle Bar|Zone Ability Button|
+]=]):gmatch("[^|\r\n]+") do
+					out["MOVABLE-" .. name], out["enable" .. name], out["orientation" .. name] = true, true, true;
+				end
+			elseif addon == "CT_Core" then out["MOVABLE-PowerBarAltAnchor"] = true;
+			elseif addon == "CT_BuffMod" then out.visWindow = true;
+			end
+		end
+		local points = set("TOP|TOPLEFT|TOPRIGHT|BOTTOM|BOTTOMLEFT|BOTTOMRIGHT|LEFT|RIGHT|CENTER");
+		local anchors = set("UIParent|WorldFrame|Minimap|MiniMapCluster|UIParentManagedFrameContainer");
+		local units = set("player|vehicle|pet|target|focus");
+		local colors = set("cooldownFontColor|backgroundColor|bgColorAURA|bgColorBUFF|bgColorCONSOLIDATED|bgColorDEBUFF|bgColorITEM|consolidatedColor|windowBackgroundColor|tooltipBgColor|watchframeBackground|logColor|color");
+		local background = set("Default|Solid|Blizzard Tooltip|Blizzard Dialog|Blizzard Parchment");
+		local bar = set("Default|Solid|Blizzard|Blizzard Character Skills Bar|Blizzard Raid Bar");
+		local font = set("Friz Quadrata TT|Arial Narrow|Morpheus|Skurri|Fonts\\FRIZQT__.TTF|Fonts\\ARIALN.TTF|Fonts\\MORPHEUS.TTF|Fonts\\SKURRI.TTF");
+		local fontStyle = set("None|NONE|OUTLINE|THICKOUTLINE|MONOCHROME|MONOCHROME,OUTLINE|MONOCHROME,THICKOUTLINE|normal|outline|thickoutline");
+		fontStyle[""] = true;
+		local stringValues = {
+			CT_Core = { tooltipBg = background, tooltipBar = bar },
+			CT_BarMod = { cooldownFontTypeName = font, cooldownFontStyleName = fontStyle, skinID = set("standard|alternate") },
+			CT_MapMod = { CT_MapMod_MapButton_Anchor = points },
+		};
+		local directions = set("UP|DOWN|LEFT|RIGHT");
+		local coreNumbers = set("CTCore_WatchFrameScale|watchHeight|watchWidth");
+		local orientations = set("HORIZONTAL|VERTICAL|ACROSS|DOWN");
+		local function number(v, lo, hi)
+			return type(v) == "number" and v == v and v >= lo and v <= hi;
+		end
+		local function tupleColor(v)
+			if type(v) ~= "table" then return; end
+			local r, g, b, a;
+			if v[1] ~= nil then r, g, b, a = v[1], v[2], v[3], v[4];
+			else r, g, b, a = v.r, v.g, v.b, v.a; end
+			if not number(r, 0, 1) or not number(g, 0, 1) or not number(b, 0, 1) then return; end
+			if a ~= nil and not number(a, 0, 1) then return; end
+			return {r, g, b, a or 1};
+		end
+		local function position(v, shape)
+			if type(v) ~= "table" or type(v[1]) ~= "string" or not points[v[1]] or type(v[3]) ~= "string" or not points[v[3]] then return; end
+			if v[2] ~= nil and (type(v[2]) ~= "string" or not anchors[v[2]]) then return; end
+			if not number(v[4], -20000, 20000) or not number(v[5], -20000, 20000) then return; end
+			local sixth, seventh;
+			if shape == "buff" then
+				sixth, seventh = v[6], v[7];
+				if sixth ~= nil and not number(sixth, 0, 20000) then return; end
+				if seventh ~= nil and not number(seventh, 0, 20000) then return; end
+			elseif shape == "movable" then
+				sixth = v[6];
+				if sixth ~= nil and not number(sixth, 0.05, 10) then return; end
+			end
+			local out = {v[1], v[2], v[3], v[4], v[5]};
+			if sixth ~= nil then out[6] = sixth; end
+			if seventh ~= nil then out[7] = seventh; end
+			return out;
+		end
+		-- Classify special settings once, when the module's allowlist expands.
+		-- True means an ordinary boolean/number; other rules replace that
+		-- marker in the same table. The set of accepted keys is unchanged.
+		local function classify(addon, k)
+			if colors[k]
+				or (addon == "CT_RaidAssist" and k:match("^CTRAWindow%d+_Color") and not k:match("Class$")) then
+				return "color";
+			end
+			if k:match("^MOVABLE%-") then return "movable"; end
+			if k == "position" then return addon == "CT_BuffMod" and "buff" or "timer"; end
+			if addon == "CT_Viewport" and k == "savedViewport" then return "viewport"; end
+			-- Never share user-defined conditional expressions or their mode flags.
+			if k == "visAdvanced" or k == "pageAdvanced" or k == "visBasic" or k == "pageBasic" then return "blocked"; end
+			if k:match("^barVisibility%d*$") or k:match("^barPaging%d*$") then return "one"; end
+			if k == "visWindow" then return "visibility"; end
+			if addon == "CT_BarMod" and k:match("^flyoutDirection%d*$") then return directions; end
+			if (addon == "CT_BarMod" or addon == "CT_BottomBar" or addon == "CT_RaidAssist") and (k:match("^orientation") or k:match("_Orientation$")) then return orientations; end
+			local whitelist = stringValues[addon] and stringValues[addon][k];
+			if whitelist then return whitelist; end
+			if addon == "CT_Core" and coreNumbers[k] then return "coreNumber"; end
+			return true;
+		end
+
+		local function getFields(addon)
+			local out = fields[addon];
+			if out or not declarations or not declarations[addon] then return out; end
+			out = set(declarations[addon]);
+			buildFields(addon, out);
+			for k in pairs(out) do out[k] = classify(addon, k); end
+			fields[addon] = out;
+			declarations[addon] = nil;
+			if not next(declarations) then declarations, buildFields, classify = nil, nil, nil; end
+			return out;
+		end
+
+		local function scalar(rule, v)
+			if rule == true then
+				if type(v) == "boolean" or number(v, -100000, 100000) then return v; end
+			elseif rule == "color" then
+				return tupleColor(v);
+			elseif rule == "movable" or rule == "buff" or rule == "timer" then
+				return position(v, rule);
+			elseif rule == "viewport" then
+				if type(v) ~= "table" then return; end
+				local out = {};
+				for i = 1, 4 do if not number(v[i], 0, 20000) then return; end; out[i] = v[i]; end
+				return out;
+			elseif rule == "one" then
+				if v == 1 then return v; end
+			elseif rule == "visibility" then
+				if v == 1 or v == 2 then return v; end
+			elseif rule == "coreNumber" then
+				if number(v, 0, 20000) then return v; end
+			elseif type(rule) == "table" then
+				if type(v) == "string" then
+					if not rule[v] then return; end
+					return v;
+				elseif rule == orientations then
+					if type(v) == "boolean" or number(v, -100000, 100000) then return v; end
+				end
+			end
+		end
+		local function buffWindows(source)
+			if type(source) ~= "table" then return; end
+			local out;
+			for id = 1, 64 do
+				local w = source[id];
+				if type(w) == "table" then
+					local unitId = type(w.unitId) == "string" and units[w.unitId] and w.unitId or nil;
+					local primary;
+					local p = type(w.primaryOptionsList) == "table" and w.primaryOptionsList[1];
+					if type(p) == "table" then
+						local allowed = fields.CT_BuffMod;
+						-- Most saved windows have only a few overrides. A smaller
+						-- probe keeps dense and metatable-backed profiles cheap.
+						local sparse = getmetatable(p) == nil and atMostKeys(p, 12);
+						for k in pairs(sparse and p or allowed) do
+							if not sparse or allowed[k] then
+								local value = p[k];
+								if k ~= "windowOptionsList" and value ~= nil then
+									local approved = scalar(allowed[k], value);
+									if approved ~= nil then
+										primary = primary or {};
+										primary[k] = approved;
+									end
+								end
+							end
+						end
+						local pos = position(p.position, "buff");
+						if pos then primary = primary or {}; primary.position = pos; end
+					end
+					if unitId or primary then
+						out = out or {};
+						out[id] = {unitId = unitId, primaryOptionsList = primary and {[1] = primary} or nil};
+					end
+				end
+			end
+			return out;
+		end
+		return getFields, scalar, buffWindows;
+	end
+
+	function lib:copyShareableProfile(source, addon)
+		local out = {};
+		if type(source) ~= "table" then return out; end
+		if initializeSchema then
+			getFields, scalar, buffWindows = initializeSchema();
+			initializeSchema = nil;
+		end
+		local allowed = getFields(addon);
+		if not allowed then return out; end
+		-- BarMod and RaidAssist have large indexed allowlists. For small
+		-- plain profiles, visit only existing keys and read values only
+		-- for explicit allowlist matches. Bound this probe, retaining
+		-- the original fixed-schema traversal for larger profiles.
+		if (addon == "CT_BarMod" or addon == "CT_RaidAssist") and not getmetatable(source) and atMostKeys(source, 32) then
+			for k in pairs(source) do
+				local rule = allowed[k];
+				if rule then out[k] = scalar(rule, source[k]); end
+			end
+			return out;
+		end
+		-- Visit only declared keys; false is a saved setting, not absent.
+		for k, rule in pairs(allowed) do
+			local value = source[k];
+			if value ~= nil then
+				if addon == "CT_BuffMod" and k == "windowOptionsList" then
+					out[k] = buffWindows(value);
+				else
+					out[k] = scalar(rule, value);
+				end
+			end
+		end
+		return out;
+	end
+	-- Overlay only approved settings. Replace color/position tuples atomically,
+	-- never overwrite the recipient's private records or custom condition text.
+	function lib:mergeShareableProfile(source, destination, addon)
+		local incoming = self:copyShareableProfile(source, addon);
+		if not next(incoming) then return; end
+		local result = self:copyTable(destination);
+		for k, v in pairs(incoming) do
+			if addon == "CT_BuffMod" and k == "windowOptionsList" then
+				if type(result[k]) ~= "table" then result[k] = {}; end
+				for id, window in pairs(v) do
+					local target = result[k][id];
+					if type(target) ~= "table" then target = {}; result[k][id] = target; end
+					if window.unitId then target.unitId = window.unitId; end
+					if window.primaryOptionsList then
+						if type(target.primaryOptionsList) ~= "table" then target.primaryOptionsList = {}; end
+						if type(target.primaryOptionsList[1]) ~= "table" then target.primaryOptionsList[1] = {}; end
+						for option, value in pairs(window.primaryOptionsList[1]) do target.primaryOptionsList[1][option] = value; end
+					end
+				end
+			else result[k] = v; end
+		end
+		return result;
+	end
+end
+-----------------------------------------------
 -- Frame Creation
 
 	local numberSeparator = "#";
@@ -2226,246 +2636,554 @@ lib:updateSlashCmd(displayControlPanel, "/ct", "/ctmod");
 -----------------------------------------------
 -- Settings Import (1)
 
-local module = { }
-module.name = "Settings Import"; module.version = ""; registerPseudoModule(module, 1)
-module:regEvent("PLAYER_LOGIN", function() module.displayName = "|cFFFFFFCC" .. L["CT_Library/SettingsImport/Heading"]; end)
+do
+	local module = { }
+	module.name = "Settings Import"; module.version = ""; registerPseudoModule(module, 1)
+	module:regEvent("PLAYER_LOGIN", function() module.displayName = "|cFFFFFFCC" .. L["CT_Library/SettingsImport/Heading"]; end)
 
-local optionsFrame, addonsFrame, checkAllButton, fromChar, clipboardPanel
-local importDropdownEntry, importFlaggedCharacters, importRealm, importSetPlayer, importRealm2, importPlayerCount
+	local optionsFrame, addonsFrame, checkAllButton, fromChar, clipboardPanel
+	local importRealm, importSetPlayer, importRealm2, importPlayerCount
+	local IMPORT_PROFILE_KEY = "CHAR-Unknown- Import String";
+	-- These are session-local only; never store decoded data in module options.
+	local validatedText, validatedProfile, validationTimer, pendingText;
 
-local function populateAddonsList(char)
-	local num = 0
-	for key, value in ipairs(modules) do
-		if ( value ~= module ) then
-			local options = value.options; if ( options and options[char] and next(options[char]) ~= nil) then num = num + 1; local obj = addonsFrame[tostring(num)]; obj:Show(); obj:SetChecked(false); obj.text:SetText(value.name) end
-		end
-	end
-	local numAddons = num; num = num + 1; local obj = optionsFrame.actions; obj:ClearAllPoints(); obj:SetPoint("TOPLEFT", optionsFrame, "TOPLEFT", 0, -180 + (-20 * num)); obj:SetWidth(300); obj:SetHeight(150); obj:Show()
-	while ( true ) do obj = addonsFrame[tostring(num)]; if ( not obj ) then break end; obj:Hide(); num = num + 1; end
-	fromChar = char; addonsFrame:Show(); local actions = optionsFrame.actions; module:setOption("canImport", nil); module:setOption("canDelete", nil); module:setOption("canExport", nil); actions.confirmImport:SetChecked(false); actions.confirmDelete:SetChecked(false); actions.confirmExport:SetChecked(false);
-	if (char == module.getCharKey()) then actions.confirmImport:Hide(); actions.importNote:Hide(); actions.importButton:Hide(); actions.confirmExport:Show(); actions.exportNote:Show(); actions.exportButton:Show(); actions.deleteNote:SetText(L["CT_Library/SettingsImport/Actions/DeleteSelfNote"]) else
-		actions.confirmImport:Show(); actions.importNote:Show(); actions.importButton:Show(); actions.confirmExport:Hide(); actions.exportNote:Hide(); actions.exportButton:Hide(); actions.deleteNote:SetText(L["CT_Library/SettingsImport/Actions/DeleteOtherNote"])
-	end
-	checkAllButton:SetChecked(false); return numAddons;
-end
-
-local function populateCharDropdownInit()
-	local players = {}; local name, realm, options;
-	if ( not importDropdownEntry ) then importDropdownEntry = { }; importFlaggedCharacters = { } else lib:clearTable(importDropdownEntry); lib:clearTable(importFlaggedCharacters); end
-	for key, value in ipairs(modules) do options = value.options; if ( options ) then for k, v in pairs(options) do if ( not importFlaggedCharacters[k] ) then name, realm = k:match("^CHAR%-([^-]+)%-(.+)$"); if ( name and realm and realm == importRealm ) then importFlaggedCharacters[k] = true; tinsert(players, k); end end end end end
-	sort(players); importPlayerCount = 0;
-	for key, value in ipairs(players) do
-		name, realm = value:match("^CHAR%-([^-]+)%-(.+)$");
-		if ( name and realm ) then
-			if (value == module.getCharKey()) then importDropdownEntry.text = "|cffffff00" .. name else importDropdownEntry.text = name end
-			importDropdownEntry.value = value; importDropdownEntry.checked = nil; importDropdownEntry.func = dropdownClick; if UIDropDownMenu_AddButton then UIDropDownMenu_AddButton(importDropdownEntry); end
-			importPlayerCount = importPlayerCount + 1;
-		end
-	end
-	if (importSetPlayer and importRealm) then local value = players[1]; if CT_LibraryDropdown1 and UIDropDownMenu_SetSelectedValue then UIDropDownMenu_SetSelectedValue(CT_LibraryDropdown1, value); end; populateAddonsList(value); end
-	if (importPlayerCount == 0) then if CT_LibraryDropdown1 then CT_LibraryDropdown1:Hide(); CT_LibraryDropdown1Label:SetText("No characters found."); end else if CT_LibraryDropdown1 then CT_LibraryDropdown1:Show(); CT_LibraryDropdown1Label:SetText("Character:"); end end
-end
-
-local function populateCharDropdown() if UIDropDownMenu_Initialize and CT_LibraryDropdown1 then UIDropDownMenu_Initialize(CT_LibraryDropdown1, populateCharDropdownInit); end end
-
-local function populateServerDropdownInit()
-	local servers = {}; local serversort = {}; local name, realm, options;
-	if ( not importDropdownEntry ) then importDropdownEntry = { }; importFlaggedCharacters = { } else lib:clearTable(importDropdownEntry); lib:clearTable(importFlaggedCharacters); end
-	for key, value in ipairs(modules) do options = value.options; if ( options ) then for k, v in pairs(options) do if ( not importFlaggedCharacters[k] ) then name, realm = k:match("^CHAR%-([^-]+)%-(.+)$"); if ( name ) then importFlaggedCharacters[k] = true; if (not servers[realm]) then servers[realm] = 1 else servers[realm] = servers[realm] + 1 end end end end end end
-	for k, v in pairs(servers) do tinsert(serversort, k); end; sort(serversort);
-	for key, value in ipairs(serversort) do importDropdownEntry.text = value .. " (" .. servers[value] .. ")"; importDropdownEntry.value = value; importDropdownEntry.checked = nil; importDropdownEntry.func = dropdownClick; if UIDropDownMenu_AddButton then UIDropDownMenu_AddButton(importDropdownEntry); end end
-	importPlayerCount = 0;
-	if (not importRealm) then local value = serversort[1]; if (importRealm2) then value = importRealm2; end; if CT_LibraryDropdown0 and UIDropDownMenu_SetSelectedValue then UIDropDownMenu_SetSelectedValue(CT_LibraryDropdown0, value); end; module:update("char", value); end
-	if (#serversort == 0) then if CT_LibraryDropdown0 then CT_LibraryDropdown0:Hide(); CT_LibraryDropdown0Label:SetText("No servers found."); end else if CT_LibraryDropdown0 then CT_LibraryDropdown0:Show(); CT_LibraryDropdown0Label:SetText("Server:"); end end
-end
-
-local function populateServerDropdown() if UIDropDownMenu_Initialize and CT_LibraryDropdown0 then UIDropDownMenu_Initialize(CT_LibraryDropdown0, populateServerDropdownInit); end end
-
-local function hideAddonsList()
-	optionsFrame.actions:Hide(); local num = 1; local obj;
-	while ( true ) do obj = addonsFrame[tostring(num)]; if ( not obj ) then break end; obj:Hide(); num = num + 1; end; addonsFrame:Hide();
-end
-
-local function addonIsChecked(name)
-	local num = 1; local obj;
-	while ( true ) do obj = addonsFrame[tostring(num)]; if ( not obj or not obj:IsVisible() ) then return false end; if ( obj.text:GetText() == name ) then return obj:GetChecked(); end; num = num + 1; end
-end
-
--- Reloading the UI needs a hardware event that originates from a SECURE
--- (Blizzard-owned) frame.  The execution context may be tainted -- that part
--- does not matter -- but the click itself must land on a frame an addon did
--- not create.  The "Import Settings" and "Delete Settings" buttons below are
--- built by CT_Library, so calling C_UI.Reload() straight from their onclick
--- handlers is refused with
---     ADDON_ACTION_BLOCKED  CT_Library  Reload()
--- and the reload silently never happens: no Lua error, just the red
--- "Interface action failed because of an AddOn" line.  Measured on retail
--- 12.1.7 on 2026-12-27, where /run C_UI.Reload() typed into Blizzard's own
--- chat box reloads fine, from code that is tainted far more strongly than
--- ours -- which is what rules taint out as the cause.
---
--- Routing it through a StaticPopup fixes it because StaticPopup1 belongs to
--- Blizzard's FrameXML, so the player's click on it is a secure hardware
--- event.  CT_BuffMod already relies on this, and so do the CT_RESETOPTIONS
--- popups earlier in this file -- which is why profile RESET was never
--- affected, only import and delete.
---
--- The options table is written before the popup is shown, so dismissing it
--- loses nothing: any later /reload still completes the change.  No timeout,
--- so the prompt cannot vanish on its own and strand the player on settings
--- that are saved but not yet applied.
---
--- Reported by raineday (issue #8), who diagnosed this and supplied a fix
--- built around a SecureActionButtonTemplate button; the popup reaches the
--- same secure path without adding a frame of our own.
-StaticPopupDialogs["CT_LIBRARY_RELOADUI"] = {
-	text = "",	-- set by showReloadPrompt(); see below
-	button1 = RELOADUI or ACCEPT,
-	button2 = CANCEL,
-	OnAccept = function() C_UI.Reload(); end,
-	timeout = 0,
-	whileDead = true,
-	hideOnEscape = true,
-};
-
--- localization.lua is listed AFTER this file in every .toc, so at the point
--- the table above is built L is an empty table and L[key] would return the
--- "[Not Found: ...]" placeholder -- and that placeholder would be baked into
--- the popup for the rest of the session.  (This is why the CT_RESETOPTIONS
--- popups earlier in this file hardcode English, and why the options panel
--- gets away with L[...] -- module.frame() does not run until the player
--- opens it.)  Resolve the text when the popup is shown instead.
-local function showReloadPrompt()
-	StaticPopupDialogs["CT_LIBRARY_RELOADUI"].text = L["CT_Library/SettingsImport/Actions/ReloadPrompt"];
-	StaticPopup_Show("CT_LIBRARY_RELOADUI");
-end
-
-local function import()
-	if ( fromChar and not InCombatLockdown() ) then
-		if (not module:getOption("canImport")) then return end; local charKey = module.getCharKey(); local options, success; local fromOptions;
-		for modnum, addon in ipairs(modules) do options = addon.options; if ( options and addon ~= module ) then fromOptions = options[fromChar]; if ( fromOptions and addonIsChecked(addon.name) and module:getOption("canImport") ) then options["CHAR-Unknown- Interim Backup"] = fromChar ~= "CHAR-Unknown- Temporary Backup" and options[charKey] or nil; options[charKey] = {}; lib:copyTable(fromOptions, options[charKey]); success = true; end end end
-		module:setOption("canImport", nil); if ( success ) then showReloadPrompt() else print(L["CT_Library/SettingsImport/NoAddonsSelected"]); end
-	end
-end
-
-local function delete()
-	if ( fromChar and not InCombatLockdown()) then
-		if (not module:getOption("canDelete")) then return end; local options, success; local fromOptions;
-		for modnum, addon in ipairs(modules) do options = addon.options; if ( options and addon ~= module ) then fromOptions = options[fromChar]; if ( fromOptions and addonIsChecked(addon.name) and module:getOption("canDelete") ) then if (fromChar == module.getCharKey()) then options["CHAR-Unknown- Interim Backup"] = fromOptions; end; options[fromChar] = nil; success = true; end end end
+	local function resetActionConfirmations()
+		local actions = optionsFrame.actions;
+		module:setOption("canImport", nil);
 		module:setOption("canDelete", nil);
-		if ( success ) then
-			if (fromChar == module.getCharKey()) then showReloadPrompt() end
-			local count = populateAddonsList(fromChar);
-			if (count == 0) then importRealm = nil; if CT_LibraryDropdown0 and UIDropDownMenu_GetSelectedValue then importRealm2 = UIDropDownMenu_GetSelectedValue(CT_LibraryDropdown0); end; populateServerDropdown(); importRealm2 = nil; if (importPlayerCount == 0) then importRealm = nil; populateServerDropdown(); end end
-		else print(L["CT_Library/SettingsImport/NoAddonsSelected"]); end
+		module:setOption("canExport", nil);
+		actions.confirmImport:SetChecked(false);
+		actions.confirmDelete:SetChecked(false);
+		actions.confirmExport:SetChecked(false);
 	end
-end
 
-local function closeClipboardPanel() clipboardPanel:Hide(); clipboardPanel.editBox:SetText(""); end
-
-local function validateClipboard()
-	local text = clipboardPanel.editBox:GetText();
-	if (strlen(text) < 2) then clipboardPanel.warning:SetText(""); clipboardPanel.acceptButton:Disable();
-	elseif (lib:hash(text:sub(2))%64+38 ~= text:byte(1)) then clipboardPanel.warning:SetText(L["CT_Library/SettingsImport/Clipboard/ChecksumAlert"]); clipboardPanel.warning:SetTextColor(0.9, 0.4, 0.4); clipboardPanel.acceptButton:Disable();
-	else
-		text = lib:decode256From64(text); text = lib:decompress(text); local importTable = lib:deserializeTable(text);
-		if (importTable) then
-			local warn, found; if (importTable.exportGameVersion ~= lib:getGameVersion(true)) then warn = true; clipboardPanel.warning:SetText(L["CT_Library/SettingsImport/Clipboard/GameVersionWarning"]); clipboardPanel.warning:SetTextColor(0.7, 0.7, 0.3); end
-			for key, val in pairs(importTable) do
-				local module = lib:getModule(key)
-				if (module) then found = true; if (module.version ~= val.exportVersion and warn == nil) then warn = true; clipboardPanel.warning:SetText(L["CT_Library/SettingsImport/Clipboard/AddOnVersionWarning"]); clipboardPanel.warning:SetTextColor(0.7, 0.7, 0.3); end
-				elseif (key ~= "exportGameVersion" and warn == nil) then warn = true; clipboardPanel.warning:SetText(L["CT_Library/SettingsImport/Clipboard/AddOnMissingWarning"]); clipboardPanel.warning:SetTextColor(0.7, 0.7, 0.3); end
+	local function populateAddonsList(char)
+		local num = 0;
+		for _, addon in ipairs(modules) do
+			local profile = addon.options and addon.options[char];
+			if addon ~= module and type(profile) == "table" and next(profile) then
+				num = num + 1;
+				local row = addonsFrame[tostring(num)];
+				row:Show();
+				row:SetChecked(false);
+				row.text:SetText(addon.name);
 			end
-			if (found) then if (warn == nil) then clipboardPanel.warning:SetText(L["CT_Library/SettingsImport/Clipboard/StringValidMessage"]); clipboardPanel.warning:SetTextColor(0.4, 0.9, 0.4); end; clipboardPanel.acceptButton:Enable(); return importTable; else clipboardPanel.warning:SetText(L["CT_Library/SettingsImport/Clipboard/NoAddOnsAlert"]); clipboardPanel.warning:SetTextColor(0.9, 0.4, 0.4); clipboardPanel.acceptButton:Disable(); end
-		else clipboardPanel.warning:SetText(L["CT_Library/SettingsImport/Clipboard/FailureAlert"]); clipboardPanel.warning:SetTextColor(0.9, 0.4, 0.4); clipboardPanel.acceptButton:Disable(); end
+		end
+		local actions = optionsFrame.actions;
+		actions:ClearAllPoints();
+		actions:SetPoint("TOPLEFT", optionsFrame, "TOPLEFT", 0, -180 - 20 * (num + 1));
+		actions:SetWidth(300);
+		actions:SetHeight(185);
+		actions:Show();
+		local index = num + 1;
+		while addonsFrame[tostring(index)] do
+			addonsFrame[tostring(index)]:Hide();
+			index = index + 1;
+		end
+		fromChar = char;
+		addonsFrame:Show();
+		resetActionConfirmations();
+		if char == module.getCharKey() then
+			actions.confirmImport:Hide(); actions.importNote:Hide(); actions.importButton:Hide();
+			actions.confirmExport:Show(); actions.exportNote:Show(); actions.exportButton:Show();
+			actions.deleteNote:SetText(L["CT_Library/SettingsImport/Actions/DeleteSelfNote"]);
+		else
+			actions.confirmImport:Show(); actions.importNote:Show(); actions.importButton:Show();
+			actions.confirmExport:Hide(); actions.exportNote:Hide(); actions.exportButton:Hide();
+			actions.deleteNote:SetText(L["CT_Library/SettingsImport/Actions/DeleteOtherNote"]);
+		end
+		checkAllButton:SetChecked(false);
+		if CT_LibraryOptionsScrollFrame and CT_LibraryOptionsScrollFrame.UpdateScrollChildRect then
+			CT_LibraryOptionsScrollFrame:UpdateScrollChildRect();
+		end
+		return num;
 	end
-end
 
-local function copyFromClipboard()
-	local importTable = validateClipboard();
-	if (importTable) then
-		for __, module in ipairs(modules) do if (module.options and module.name) then if (importTable[module.name]) then module.options["CHAR-Unknown- Import String"] = {}; lib:copyTable(importTable[module.name], module.options["CHAR-Unknown- Import String"]) else module.options["CHAR-Unknown- Import String"] = nil end end end
-		importRealm = " Import String"; module:setOption("char", "CHAR-Unknown- Import String"); if UIDropDownMenu_SetText then UIDropDownMenu_SetText(CT_LibraryDropdown0, " Import String (1)"); UIDropDownMenu_SetText(CT_LibraryDropdown1, "Unknown"); end; closeClipboardPanel();
+	-- Visit each character key once, even when it exists in several modules.
+	-- The short-lived set is rebuilt when a dropdown opens, so deletes and
+	-- imports are reflected immediately without keeping a second profile index.
+	local function visitCharacterProfiles(visit)
+		local seen = {};
+		for _, addon in ipairs(modules) do
+			if type(addon.options) == "table" then
+				for key in pairs(addon.options) do
+					if type(key) == "string" and not seen[key] then
+						seen[key] = true;
+						local name, realm = key:match("^CHAR%-([^-]+)%-(.+)$");
+						if name then visit(key, name, realm); end
+					end
+				end
+			end
+		end
 	end
-end
 
-local function openClipboardPanel(text)
-	if (not clipboardPanel) then
-		clipboardPanel = CreateFrame("Frame", nil, CTCONTROLPANEL, "UIPanelDialogTemplate"); clipboardPanel:SetFrameLevel(10); clipboardPanel:SetSize(400, 200); clipboardPanel:SetPoint("CENTER", UIParent); clipboardPanel:EnableMouse(true);
-		clipboardPanel.label = clipboardPanel:CreateFontString(nil, "ARTWORK", "ChatFontNormal"); clipboardPanel.label:SetPoint("TOP", 0, -40);
-		clipboardPanel.warning = clipboardPanel:CreateFontString(nil, "ARTWORK", "ChatFontNormal"); clipboardPanel.warning:SetPoint("BOTTOM", 0, 60);
-		clipboardPanel.acceptButton = CreateFrame("Button", nil, clipboardPanel, "UIPanelButtonTemplate"); clipboardPanel.acceptButton:SetText(CONTINUE); clipboardPanel.acceptButton:SetSize(120, 30); clipboardPanel.acceptButton:SetPoint("BOTTOMRIGHT", clipboardPanel, "BOTTOM", -27, 20); clipboardPanel.acceptButton:HookScript("OnClick", copyFromClipboard);
-		clipboardPanel.acceptButton:HookScript("OnEnter", function() lib:displayTooltip(clipboardPanel.acceptButton, {CONTINUE, L["CT_Library/SettingsImport/Clipboard/AcceptTip"]}, "CT_ABOVEBELOW", 0, 0, clipboardPanel); end);
-		clipboardPanel.cancelButton = CreateFrame("Button", nil, clipboardPanel, "UIPanelButtonTemplate"); clipboardPanel.cancelButton:SetText(CANCEL); clipboardPanel.cancelButton:SetSize(120, 30); clipboardPanel.cancelButton:SetPoint("BOTTOMLEFT", clipboardPanel, "BOTTOM", 27, 20); clipboardPanel.cancelButton:HookScript("OnClick", closeClipboardPanel);
-		clipboardPanel.editBox = CreateFrame("EditBox", nil, clipboardPanel, "InputBoxTemplate"); clipboardPanel.editBox:SetSize(300, 50); clipboardPanel.editBox:SetPoint("CENTER"); clipboardPanel.editBox:SetScript("OnEscapePressed", closeClipboardPanel); clipboardPanel.editBox:SetScript("OnHide", closeClipboardPanel);
+	local function selectProfileDropdown(button, dropdown, value)
+		if value == nil then value = button and button.value; end
+		if type(value) ~= "string" then return; end
+		if dropdown and UIDropDownMenu_SetSelectedValue then UIDropDownMenu_SetSelectedValue(dropdown, value); end
+		module:setOption("char", value);
 	end
-	clipboardPanel:Show(); optionsFrame.actions.confirmImport:SetChecked(false); optionsFrame.actions.confirmDelete:SetChecked(false); optionsFrame.actions.confirmExport:SetChecked(false); module:setOption("canImport", nil); module:setOption("canDelete", nil); module:setOption("canExport", nil);
-	if (type(text) == "string") then clipboardPanel.editBox:SetScript("OnTextChanged", nil); clipboardPanel.editBox:SetScript("OnEnterPressed", closeClipboardPanel); clipboardPanel.editBox:SetText(text); clipboardPanel.acceptButton:Hide(); clipboardPanel.warning:Hide(); clipboardPanel.label:SetText("Copy the entire string below.|n|cffffff00Warning: it might be possible to identify you from your settings."); clipboardPanel.cancelButton:SetText("Close") else
-		clipboardPanel.editBox:SetScript("OnTextChanged", validateClipboard); clipboardPanel.editBox:SetScript("OnEnterPressed", copyFromClipboard); clipboardPanel.editBox:SetText(""); clipboardPanel.acceptButton:Show(); clipboardPanel.warning:Show(); clipboardPanel.label:SetText("Paste the entire string below.|n|cffffff00This is a beta feature; use at own risk."); clipboardPanel.cancelButton:SetText("Cancel")
-	end
-end
 
-local function export(self)
-	if ( fromChar ) then
-		if (not module:getOption("canExport")) then return end; local options, success; local exportOptions = {["exportGameVersion"] = lib:getGameVersion(true)}; local fromOptions;
-		for modnum, addon in ipairs(modules) do if ( addon ~= module and addon.options and addon.name and addon.version) then fromOptions = addon.options[fromChar]; if ( fromOptions and addonIsChecked(addon.name) and module:getOption("canExport") ) then exportOptions[addon.name] = {["exportVersion"] = addon.version}; lib:copyTable(fromOptions, exportOptions[addon.name]); success = true; end end end
-		module:setOption("canExport", nil); if ( not success ) then print(L["CT_Library/SettingsImport/NoAddonsSelected"]); return end
-		local text = lib:serializeTable(exportOptions); text = lib:compress(text); text = lib:encode256To64(text); if (text) then openClipboardPanel(text) else print("Sorry, something has gone wrong.") end
+	local function populateCharDropdownInit()
+		local players = {};
+		visitCharacterProfiles(function(key, name, realm)
+			if realm == importRealm then players[#players + 1] = key; end
+		end);
+		sort(players);
+		importPlayerCount = #players;
+		local entry = {func = selectProfileDropdown, arg1 = CT_LibraryDropdown1};
+		local charKey = module.getCharKey();
+		for _, key in ipairs(players) do
+			local name = key:match("^CHAR%-([^-]+)%-");
+			entry.text = key == charKey and "|cffffff00" .. name or name;
+			entry.value, entry.arg2 = key, key;
+			if UIDropDownMenu_AddButton then UIDropDownMenu_AddButton(entry); end
+		end
+		if importSetPlayer and importRealm then
+			local value = players[1];
+			if CT_LibraryDropdown1 and UIDropDownMenu_SetSelectedValue then UIDropDownMenu_SetSelectedValue(CT_LibraryDropdown1, value); end
+			populateAddonsList(value);
+		end
+		if CT_LibraryDropdown1 then
+			if importPlayerCount == 0 then CT_LibraryDropdown1:Hide(); CT_LibraryDropdown1Label:SetText("No characters found.");
+			else CT_LibraryDropdown1:Show(); CT_LibraryDropdown1Label:SetText("Character:"); end
+		end
 	end
-end
 
-local numBackupsFound = 0
-module:regEvent("ADDON_LOADED", function(__, name)
-	if (name == LIBRARY_NAME) then StaticPopupDialogs["CT_RECOVEROPTIONS"] = { text = "Did you recently change %s settings?|nA temporary backup is available until you relog.", button2 = OKAY, button3 = SETTINGS, timeout = 60, OnAlt = function() module:showModuleOptions() end, hideOnEscape = true, enterClicksFirstButton = true, whileDead = true, } else
-		local addon = module:getModule(name)
-		if (addon) then local options = addon.options or _G[addon.name .. "Options"]; if ( options ) then options["CHAR-Unknown- Import String"] = nil; options["CHAR-Unknown- Temporary Backup"] = options["CHAR-Unknown- Interim Backup"]; options["CHAR-Unknown- Interim Backup"] = nil; if (options["CHAR-Unknown- Temporary Backup"]) then numBackupsFound = numBackupsFound + 1; StaticPopup_Show("CT_RECOVEROPTIONS", numBackupsFound == 1 and name or "CTMod") end end end
+	local function populateCharDropdown()
+		if UIDropDownMenu_Initialize and CT_LibraryDropdown1 then UIDropDownMenu_Initialize(CT_LibraryDropdown1, populateCharDropdownInit); end
 	end
-end)
 
-function module:update(type, value)
-	if ( type == "char" and value ) then local name, realm = value:match("^CHAR%-([^-]+)%-(.+)$"); if (name and realm) then self:setOption("char", nil); populateAddonsList(value) else importRealm = value; hideAddonsList(); self:setOption("char", nil); importSetPlayer = 1; populateCharDropdown(); importSetPlayer = nil; CT_LibraryDropdown1Label:Show(); CT_LibraryDropdown1:Show(); end
-	elseif (type == "canDelete") then local actions = optionsFrame.actions; if (value) then actions.deleteButton:Enable(); actions.confirmImport:SetChecked(false); actions.confirmExport:SetChecked(false); module:setOption("canImport", nil); module:setOption("canExport", nil) else actions.deleteButton:Disable() end; actions.confirmDelete:SetChecked(value);
-	elseif (type == "canImport") then local actions = optionsFrame.actions; if (value) then actions.importButton:Enable(); actions.confirmDelete:SetChecked(false); actions.confirmExport:SetChecked(false); module:setOption("canDelete", nil); module:setOption("canExport", nil) else actions.importButton:Disable() end; actions.confirmImport:SetChecked(value);
-	elseif (type == "canExport") then local actions = optionsFrame.actions; if (value) then actions.exportButton:Enable(); actions.confirmImport:SetChecked(false); actions.confirmDelete:SetChecked(false); module:setOption("canImport", nil); module:setOption("canDelete", nil) else actions.exportButton:Disable() end
+	local function populateServerDropdownInit()
+		local servers, serverNames = {}, {};
+		visitCharacterProfiles(function(key, name, realm)
+			if not servers[realm] then serverNames[#serverNames + 1] = realm; end
+			servers[realm] = (servers[realm] or 0) + 1;
+		end);
+		sort(serverNames);
+		local entry = {func = selectProfileDropdown, arg1 = CT_LibraryDropdown0};
+		for _, realm in ipairs(serverNames) do
+			entry.text = realm .. " (" .. servers[realm] .. ")";
+			entry.value, entry.arg2 = realm, realm;
+			if UIDropDownMenu_AddButton then UIDropDownMenu_AddButton(entry); end
+		end
+		importPlayerCount = 0;
+		if not importRealm then
+			local value = importRealm2 or serverNames[1];
+			if CT_LibraryDropdown0 and UIDropDownMenu_SetSelectedValue then UIDropDownMenu_SetSelectedValue(CT_LibraryDropdown0, value); end
+			module:update("char", value);
+		end
+		if CT_LibraryDropdown0 then
+			if #serverNames == 0 then CT_LibraryDropdown0:Hide(); CT_LibraryDropdown0Label:SetText("No servers found.");
+			else CT_LibraryDropdown0:Show(); CT_LibraryDropdown0Label:SetText("Server:"); end
+		end
 	end
-end
 
-function module.frame()
-	local addonsTable = { };
-	local optionsTable = {
-		"font#tl:5:-5#v:GameFontNormalLarge#" .. L["CT_Library/SettingsImport/Profiles/Heading"],
-		"font#tl:20:-30#v:GameFontNormal#" .. L["CT_Library/SettingsImport/Profiles/InternalSubHeading"],
-		"font#tl:40:-50#n:CT_LibraryDropdown0Label#v:ChatFontNormal#" .. L["CT_Library/SettingsImport/Profiles/InternalServerLabel"],
-		"dropdown#s:155:20#tl:100:-51#o:char#n:CT_LibraryDropdown0#i:serverDropdown",
-		"font#tl:40:-75#n:CT_LibraryDropdown1Label#v:ChatFontNormal#" .. L["CT_Library/SettingsImport/Profiles/InternalCharacterLabel"],
-		"dropdown#s:155:20#tl:100:-76#o:char#n:CT_LibraryDropdown1#i:charDropdown",
-		"font#tl:20:-100#v:GameFontNormal#" .. L["CT_Library/SettingsImport/Profiles/ExternalSubHeading"],
-		["button#t:0:-120#s:150:20#v:UIPanelButtonTemplate#" .. L["CT_Library/SettingsImport/Profiles/ExternalButton"]] = {
-			["onclick"] = openClipboardPanel, ["onenter"] = function(button) lib:displayTooltip(button, {L["CT_Library/SettingsImport/Profiles/ExternalButton"],L["CT_Library/SettingsImport/Profiles/ExternalButtonTip"] .. "#0.9:0.9:0.9"},"CT_ABOVEBELOW", 0, 0, CTCONTROLPANEL); end,
-		},
-		["onload"] = function(self) optionsFrame, addonsFrame = self, self.addons; populateServerDropdown(); populateCharDropdown(); module:setOption("canImport", nil); module:setOption("canDelete", nil); module:setOption("canExport", nil); end,
-		["checkbutton#tl:24:-170#s:18:18#i:checkAllButton#Select all"] = {
-			["onclick"] = function(button) local num = 1; while (addonsFrame[tostring(num)]) do if (addonsFrame[tostring(num)]:IsShown()) then addonsFrame[tostring(num)]:SetChecked(button:GetChecked()) end; num = num + 1 end end,
-			["onload"] = function(button) checkAllButton = button; button:SetAlpha(0.75); button.text:SetFontObject(GameFontNormalSmall) end,
-		},
-		["frame#tl:0:-150#r#i:addons#hidden"] = addonsTable,
-		["frame#i:actions#hidden"] = {
-			"font#tl:5:0#i:title#v:GameFontNormalLarge#" .. L["CT_Library/SettingsImport/Actions/Heading"],
-			"checkbutton#tl:20:-25#i:confirmImport#s:25:25#o:canImport#I want to IMPORT the selected settings.",
-			"font#t:0:-45#i:importNote#s:0:20#l#r#" .. L["CT_Library/SettingsImport/Actions/ImportNote"] .. "#0.5:0.5:0.5",
-			["button#t:0:-65#s:155:30#i:importButton#v:UIPanelButtonTemplate#Import Settings"] = { ["onclick"] = import, ["onenter"] = function(self) self:GetParent().importNote:SetTextColor(0.7, 0.7, 0.3) end, ["onleave"] = function(self) self:GetParent().importNote:SetTextColor(0.5, 0.5, 0.5) end },
-			"checkbutton#tl:20:-105#i:confirmDelete#s:25:25#o:canDelete#I want to DELETE the selected settings.",
-			"font#t:0:-125#i:deleteNote#s:0:20#l#r##0.5:0.5:0.5",
-			["button#t:0:-145#s:155:30#i:deleteButton#v:UIPanelButtonTemplate#Delete Settings"] = { ["onclick"] = delete, ["onenter"] = function(self) self:GetParent().deleteNote:SetTextColor(0.9, 0.4, 0.4) end, ["onleave"] = function(self) self:GetParent().deleteNote:SetTextColor(0.5, 0.5, 0.5) end },
-			"checkbutton#tl:20:-25#i:confirmExport#s:25:25#o:canExport#I want to EXPORT the selected settings.#hidden",
-			"font#t:0:-45#i:exportNote#s:0:20#l#r#" .. L["CT_Library/SettingsImport/Actions/ExportNote"] .. "#0.5:0.5:0.5#hidden",
-			["button#t:0:-65#s:155:30#i:exportButton#v:UIPanelButtonTemplate#Generate String#hidden"] = { ["onclick"] = export, ["onenter"] = function(self) self:GetParent().exportNote:SetTextColor(0.7, 0.7, 0.3) end, ["onleave"] = function(self) self:GetParent().exportNote:SetTextColor(0.5, 0.5, 0.5) end },
-		},
+	local function populateServerDropdown()
+		if UIDropDownMenu_Initialize and CT_LibraryDropdown0 then UIDropDownMenu_Initialize(CT_LibraryDropdown0, populateServerDropdownInit); end
+	end
+
+	local function hideAddonsList()
+		optionsFrame.actions:Hide(); local num = 1; local obj;
+		while ( true ) do obj = addonsFrame[tostring(num)]; if ( not obj ) then break end; obj:Hide(); num = num + 1; end; addonsFrame:Hide();
+	end
+
+	-- Read the selection once per action, rather than searching the rows for
+	-- every module. Hidden rows may still contain the previous character's names.
+	local function selectedAddons()
+		local selected = {};
+		local index = 1;
+		while true do
+			local row = addonsFrame[tostring(index)];
+			if not row or not row:IsVisible() then break; end
+			if row:GetChecked() then selected[row.text:GetText()] = true; end
+			index = index + 1;
+		end
+		return selected;
+	end
+
+	-- Reloading the UI needs a hardware event that originates from a SECURE
+	-- (Blizzard-owned) frame.  The execution context may be tainted -- that part
+	-- does not matter -- but the click itself must land on a frame an addon did
+	-- not create.  The "Import Settings" and "Delete Settings" buttons below are
+	-- built by CT_Library, so calling C_UI.Reload() straight from their onclick
+	-- handlers is refused with
+	--     ADDON_ACTION_BLOCKED  CT_Library  Reload()
+	-- and the reload silently never happens: no Lua error, just the red
+	-- "Interface action failed because of an AddOn" line.  Measured on retail
+	-- 12.1.7 on 2026-12-27, where /run C_UI.Reload() typed into Blizzard's own
+	-- chat box reloads fine, from code that is tainted far more strongly than
+	-- ours -- which is what rules taint out as the cause.
+	--
+	-- Routing it through a StaticPopup fixes it because StaticPopup1 belongs to
+	-- Blizzard's FrameXML, so the player's click on it is a secure hardware
+	-- event.  CT_BuffMod already relies on this, and so do the CT_RESETOPTIONS
+	-- popups earlier in this file -- which is why profile RESET was never
+	-- affected, only import and delete.
+	--
+	-- The options table is written before the popup is shown, so dismissing it
+	-- loses nothing: any later /reload still completes the change.  No timeout,
+	-- so the prompt cannot vanish on its own and strand the player on settings
+	-- that are saved but not yet applied.
+	--
+	-- Reported by raineday (issue #8), who diagnosed this and supplied a fix
+	-- built around a SecureActionButtonTemplate button; the popup reaches the
+	-- same secure path without adding a frame of our own.
+	StaticPopupDialogs["CT_LIBRARY_RELOADUI"] = {
+		text = "",	-- set by showReloadPrompt(); see below
+		button1 = RELOADUI or ACCEPT,
+		button2 = CANCEL,
+		OnAccept = function()
+			local reload = (C_UI and C_UI.Reload) or ReloadUI;
+			if type(reload) == "function" then reload(); end
+		end,
+		timeout = 0,
+		whileDead = true,
+		hideOnEscape = true,
 	};
-	tinsert(addonsTable, "font#tl:5:0#v:GameFontNormalLarge#" .. L["CT_Library/SettingsImport/AddOns/Heading"]);
-	local num = 0;
-	for key, value in ipairs(modules) do if ( value ~= module and value.options ) then num = num + 1; tinsert(addonsTable, "checkbutton#i:"..num.."#tl:20:-"..(num * 20 + 20)); end end
-	return "frame#all", optionsTable;
+
+	-- localization.lua is listed AFTER this file in every .toc, so at the point
+	-- the table above is built L is an empty table and L[key] would return the
+	-- "[Not Found: ...]" placeholder -- and that placeholder would be baked into
+	-- the popup for the rest of the session.  (This is why the CT_RESETOPTIONS
+	-- popups earlier in this file hardcode English, and why the options panel
+	-- gets away with L[...] -- module.frame() does not run until the player
+	-- opens it.)  Resolve the text when the popup is shown instead.
+	local function showReloadPrompt()
+		StaticPopupDialogs["CT_LIBRARY_RELOADUI"].text = L["CT_Library/SettingsImport/Actions/ReloadPrompt"];
+		StaticPopup_Show("CT_LIBRARY_RELOADUI");
+	end
+
+	local function import()
+		if not fromChar or InCombatLockdown() or not module:getOption("canImport") then return; end
+		local charKey = module.getCharKey();
+		local selected = selectedAddons();
+		local success;
+		for _, addon in ipairs(modules) do
+			local options = addon.options;
+			local source = options and options[fromChar];
+			if addon ~= module and source and selected[addon.name] then
+				local replacement;
+				if fromChar == IMPORT_PROFILE_KEY then
+					-- Recheck staged settings at application time. Preserve local private data.
+					replacement = lib:mergeShareableProfile(source, options[charKey], addon.name);
+				else
+					-- Same-account character/backup transfers keep their original behavior.
+					replacement = lib:copyTable(source);
+				end
+				if replacement then
+					options["CHAR-Unknown- Interim Backup"] = fromChar ~= "CHAR-Unknown- Temporary Backup" and options[charKey] or nil;
+					options[charKey] = replacement;
+					success = true;
+				end
+			end
+		end
+		module:setOption("canImport", nil);
+		if success then showReloadPrompt(); else print(L["CT_Library/SettingsImport/NoAddonsSelected"]); end
+	end
+
+	local function delete()
+		if not fromChar or InCombatLockdown() or not module:getOption("canDelete") then return; end
+		local selected = selectedAddons();
+		local ownProfile = fromChar == module.getCharKey();
+		local success;
+		for _, addon in ipairs(modules) do
+			local options = addon.options;
+			local source = options and options[fromChar];
+			if addon ~= module and source and selected[addon.name] then
+				if ownProfile then options["CHAR-Unknown- Interim Backup"] = source; end
+				options[fromChar] = nil;
+				success = true;
+			end
+		end
+		module:setOption("canDelete", nil);
+		if not success then print(L["CT_Library/SettingsImport/NoAddonsSelected"]); return; end
+		if ownProfile then showReloadPrompt(); end
+		if populateAddonsList(fromChar) == 0 then
+			importRealm = nil;
+			if CT_LibraryDropdown0 and UIDropDownMenu_GetSelectedValue then importRealm2 = UIDropDownMenu_GetSelectedValue(CT_LibraryDropdown0); end
+			populateServerDropdown();
+			importRealm2 = nil;
+			if importPlayerCount == 0 then importRealm = nil; populateServerDropdown(); end
+		end
+	end
+
+	local function cancelClipboardValidation()
+		if validationTimer then validationTimer:Cancel(); validationTimer = nil; end
+		pendingText = nil;
+	end
+
+	local function clearClipboardValidation()
+		cancelClipboardValidation();
+		validatedText, validatedProfile = nil, nil;
+	end
+
+	local function closeClipboardPanel()
+		clipboardPanel.editBox:ClearFocus();
+		clipboardPanel:Hide();
+	end
+
+	local function validateClipboard()
+		if not clipboardPanel.ctImportMode then return; end
+		cancelClipboardValidation();
+		local text = clipboardPanel.editBox:GetText();
+		if text == validatedText then return validatedProfile; end
+		validatedText, validatedProfile = text, nil;
+		local ok, importTable, reason, expected, actual;
+		if text == "" then ok, reason = true, "empty";
+		else ok, importTable, reason, expected, actual = pcall(lib.decodeProfileString, lib, text); end
+		if not ok then importTable, reason = nil, "invalid"; end
+		if not importTable then
+			clipboardPanel.acceptButton:Disable();
+			if reason == "empty" then clipboardPanel.warning:SetText("");
+			elseif reason == "length" and expected and actual then
+				if actual < expected then
+					clipboardPanel.warning:SetText(("Incomplete export: %d of %d payload characters."):format(actual, expected));
+				else
+					clipboardPanel.warning:SetText(("Extra text: %d payload characters (expected %d)."):format(actual, expected));
+				end
+				clipboardPanel.warning:SetTextColor(0.9, 0.4, 0.4);
+			elseif reason == "checksum" or reason == "length" then
+				clipboardPanel.warning:SetText(L["CT_Library/SettingsImport/Clipboard/ChecksumAlert"]);
+				clipboardPanel.warning:SetTextColor(0.9, 0.4, 0.4);
+			else
+				clipboardPanel.warning:SetText(L["CT_Library/SettingsImport/Clipboard/FailureAlert"]);
+				clipboardPanel.warning:SetTextColor(0.9, 0.4, 0.4);
+			end
+			return;
+		end
+		-- Decode first to retain the old integrity checks, then build a new
+		-- settings-only table. Never stage arbitrary decoded module data.
+		local clean, warn = {};
+		if importTable.exportGameVersion ~= lib:getGameVersion(true) then
+			warn = L["CT_Library/SettingsImport/Clipboard/GameVersionWarning"];
+		end
+		for _, addon in ipairs(modules) do
+			if addon ~= module and addon.name and addon.options then
+				local source = importTable[addon.name];
+				local profile = type(source) == "table" and lib:copyShareableProfile(source, addon.name) or nil;
+				if profile and next(profile) then
+					clean[addon.name] = profile;
+					if (type(source) ~= "table" or source.exportVersion ~= addon.version) and not warn then
+						warn = L["CT_Library/SettingsImport/Clipboard/AddOnVersionWarning"];
+					end
+				end
+			end
+		end
+		if next(clean) then
+			clipboardPanel.warning:SetText(warn or "Valid settings. Private/unsupported data ignored.");
+			if warn then clipboardPanel.warning:SetTextColor(0.7, 0.7, 0.3); else clipboardPanel.warning:SetTextColor(0.4, 0.9, 0.4); end
+			validatedProfile = clean;
+			clipboardPanel.acceptButton:Enable();
+			return validatedProfile;
+		end
+		clipboardPanel.warning:SetText("No shareable CTMod settings found.");
+		clipboardPanel.warning:SetTextColor(0.9, 0.4, 0.4);
+		clipboardPanel.acceptButton:Disable();
+	end
+
+	-- Coalesce edit/paste bursts. Old clients without cancellable timers
+	-- validate synchronously. Enter always validates the exact current text.
+	local function queueClipboardValidation(box)
+		if not clipboardPanel.ctImportMode then return; end
+		local text = box:GetText();
+		if text == validatedText or (validationTimer and text == pendingText) then return; end
+		clearClipboardValidation();
+		clipboardPanel.acceptButton:Disable();
+		if text == "" or not C_Timer or not C_Timer.NewTimer then
+			validateClipboard();
+			return;
+		end
+		clipboardPanel.warning:SetText("Validating settings...");
+		clipboardPanel.warning:SetTextColor(0.7, 0.7, 0.7);
+		local timer;
+		timer = C_Timer.NewTimer(0.15, function()
+			if validationTimer ~= timer or not clipboardPanel.ctImportMode then return; end
+			validationTimer, pendingText = nil, nil;
+			validateClipboard();
+		end);
+		validationTimer, pendingText = timer, text;
+	end
+
+	local function copyFromClipboard()
+		local profile = validateClipboard();
+		if not profile then return; end
+		-- Only the private, already-sanitized snapshot is staged; no raw
+		-- decoded tables survive. Import Settings filters again before applying.
+		for _, addon in ipairs(modules) do
+			if addon.options and addon.name then
+				addon.options[IMPORT_PROFILE_KEY] = profile[addon.name];
+			end
+		end
+		importRealm = " Import String";
+		module:setOption("char", IMPORT_PROFILE_KEY);
+		if UIDropDownMenu_SetText then
+			UIDropDownMenu_SetText(CT_LibraryDropdown0, " Import String (1)");
+			UIDropDownMenu_SetText(CT_LibraryDropdown1, "Unknown");
+		end
+		closeClipboardPanel();
+	end
+
+	local function openClipboardPanel(text)
+		if (not clipboardPanel) then
+			clipboardPanel = CreateFrame("Frame", nil, CTCONTROLPANEL, "UIPanelDialogTemplate"); clipboardPanel:SetFrameLevel(10); clipboardPanel:SetSize(400, 200); clipboardPanel:SetPoint("CENTER", UIParent); clipboardPanel:EnableMouse(true);
+			clipboardPanel.label = clipboardPanel:CreateFontString(nil, "ARTWORK", "ChatFontNormal"); clipboardPanel.label:SetPoint("TOP", 0, -40); clipboardPanel.label:SetWidth(370);
+			clipboardPanel.modeTitle = clipboardPanel:CreateFontString(nil, "ARTWORK", "GameFontNormal"); clipboardPanel.modeTitle:SetPoint("TOP", 0, -15);
+			clipboardPanel.warning = clipboardPanel:CreateFontString(nil, "ARTWORK", "ChatFontNormal"); clipboardPanel.warning:SetPoint("BOTTOM", 0, 60); clipboardPanel.warning:SetWidth(370);
+			clipboardPanel.acceptButton = CreateFrame("Button", nil, clipboardPanel, "UIPanelButtonTemplate"); clipboardPanel.acceptButton:SetText(CONTINUE); clipboardPanel.acceptButton:SetSize(120, 30); clipboardPanel.acceptButton:SetPoint("BOTTOMRIGHT", clipboardPanel, "BOTTOM", -27, 20); clipboardPanel.acceptButton:HookScript("OnClick", copyFromClipboard);
+			clipboardPanel.acceptButton:HookScript("OnEnter", function() lib:displayTooltip(clipboardPanel.acceptButton, {CONTINUE, L["CT_Library/SettingsImport/Clipboard/AcceptTip"]}, "CT_ABOVEBELOW", 0, 0, clipboardPanel); end);
+			clipboardPanel.cancelButton = CreateFrame("Button", nil, clipboardPanel, "UIPanelButtonTemplate"); clipboardPanel.cancelButton:SetText(CANCEL); clipboardPanel.cancelButton:SetSize(120, 30); clipboardPanel.cancelButton:SetPoint("BOTTOMLEFT", clipboardPanel, "BOTTOM", 27, 20); clipboardPanel.cancelButton:HookScript("OnClick", closeClipboardPanel);
+			clipboardPanel.editBox = CreateFrame("EditBox", nil, clipboardPanel, "InputBoxTemplate"); clipboardPanel.editBox:SetSize(340, 50); clipboardPanel.editBox:SetPoint("CENTER"); clipboardPanel.editBox:SetScript("OnEscapePressed", closeClipboardPanel); clipboardPanel.editBox:SetAutoFocus(false);
+			-- InputBoxTemplate limits must not truncate a full multi-addon profile.
+			if clipboardPanel.editBox.SetMaxLetters then clipboardPanel.editBox:SetMaxLetters(0); end
+			if clipboardPanel.editBox.SetMaxBytes then clipboardPanel.editBox:SetMaxBytes(0); end
+			clipboardPanel:HookScript("OnHide", function(panel)
+				panel.ctImportMode = false;
+				clearClipboardValidation();
+				local box = panel.editBox;
+				box:ClearFocus(); box:SetScript("OnTextChanged", nil); box.ctExportText = nil; box:SetText("");
+			end);
+		end
+		clearClipboardValidation();
+		clipboardPanel.editBox:SetScript("OnTextChanged", nil);
+		clipboardPanel.ctImportMode = type(text) ~= "string";
+		clipboardPanel:Show();
+		resetActionConfirmations();
+		if not clipboardPanel.ctImportMode then
+			clipboardPanel.modeTitle:SetText("Export String");
+			clipboardPanel.editBox:SetScript("OnEnterPressed", closeClipboardPanel);
+			clipboardPanel.editBox.ctExportText = text;
+			clipboardPanel.editBox:SetText(text);
+			clipboardPanel.acceptButton:Hide(); clipboardPanel.warning:Show();
+			-- Detect a real client-side editbox limit or mutation before offering
+			-- the user a broken export. Never silently present a truncated string.
+			if clipboardPanel.editBox:GetText() ~= text then
+				clipboardPanel.warning:SetText("Export field truncated the string; copy is unsafe.");
+				clipboardPanel.warning:SetTextColor(0.9, 0.4, 0.4);
+				clipboardPanel.editBox:SetText("");
+			else
+				clipboardPanel.warning:SetText(("%d characters - copy the entire string"):format(#text));
+				clipboardPanel.warning:SetTextColor(0.4, 0.9, 0.4);
+				clipboardPanel.editBox:SetFocus(); clipboardPanel.editBox:HighlightText(0, #text);
+				clipboardPanel.editBox:SetScript("OnTextChanged", function(box, userInput)
+					-- Keep the generated output intact if a player accidentally types
+					-- or pastes over the selection. Ctrl+C remains available.
+					if userInput and box.ctExportText and box:GetText() ~= box.ctExportText then
+						box:SetText(box.ctExportText); box:HighlightText(0, #box.ctExportText);
+					end
+				end);
+			end
+			clipboardPanel.label:SetText("Copy the entire string below (Ctrl+C).|n|cffffff00Settings only. Mail, history and personal data excluded.");
+			clipboardPanel.cancelButton:SetText("Close"); clipboardPanel.cancelButton:ClearAllPoints(); clipboardPanel.cancelButton:SetPoint("BOTTOM", clipboardPanel, "BOTTOM", 0, 20);
+		else
+			clipboardPanel.modeTitle:SetText("Import String");
+			clipboardPanel.editBox.ctExportText = nil;
+			clipboardPanel.editBox:SetScript("OnEnterPressed", copyFromClipboard);
+			clipboardPanel.editBox:SetText("");
+			clipboardPanel.editBox:SetScript("OnTextChanged", queueClipboardValidation);
+			clipboardPanel.acceptButton:Show(); clipboardPanel.warning:Show();
+			clipboardPanel.label:SetText("Paste the entire string below (Ctrl+V).|n|cffffff00Imports approved settings only, not private records.");
+			clipboardPanel.cancelButton:SetText("Cancel"); clipboardPanel.cancelButton:ClearAllPoints(); clipboardPanel.cancelButton:SetPoint("BOTTOMLEFT", clipboardPanel, "BOTTOM", 27, 20);
+			clipboardPanel.editBox:SetFocus(); validateClipboard();
+		end
+	end
+
+	local function export()
+		if not fromChar or not module:getOption("canExport") then return; end
+		local selected = selectedAddons();
+		local exportOptions = {exportGameVersion = lib:getGameVersion(true)};
+		local success;
+		for _, addon in ipairs(modules) do
+			local source = addon.options and addon.options[fromChar];
+			if addon ~= module and selected[addon.name] and type(source) == "table" then
+				local profile = lib:copyShareableProfile(source, addon.name);
+				if next(profile) then
+					-- Fixed release metadata, never a value from the saved profile.
+					profile.exportVersion = "12.2.1";
+					exportOptions[addon.name] = profile;
+					success = true;
+				end
+			end
+		end
+		module:setOption("canExport", nil);
+		if not success then print("CTMod: No shareable settings selected."); return; end
+		local ok, text = pcall(lib.encodeProfileString, lib, exportOptions);
+		-- Keep the round-trip check: never display an invalid or truncated export.
+		if ok and text then
+			local verified, profile = pcall(lib.decodeProfileString, lib, text);
+			if verified and profile then openClipboardPanel(text); return; end
+		end
+		print("CTMod could not generate a valid export string.");
+	end
+
+	local numBackupsFound = 0
+	module:regEvent("ADDON_LOADED", function(__, name)
+		if (name == LIBRARY_NAME) then StaticPopupDialogs["CT_RECOVEROPTIONS"] = { text = "Did you recently change %s settings?|nA temporary backup is available until you relog.", button2 = OKAY, button3 = SETTINGS, timeout = 60, OnAlt = function() module:showModuleOptions() end, hideOnEscape = true, enterClicksFirstButton = true, whileDead = true, } else
+			local addon = module:getModule(name)
+			if (addon) then local options = addon.options or _G[addon.name .. "Options"]; if ( options ) then options[IMPORT_PROFILE_KEY] = nil; options["CHAR-Unknown- Temporary Backup"] = options["CHAR-Unknown- Interim Backup"]; options["CHAR-Unknown- Interim Backup"] = nil; if (options["CHAR-Unknown- Temporary Backup"]) then numBackupsFound = numBackupsFound + 1; StaticPopup_Show("CT_RECOVEROPTIONS", numBackupsFound == 1 and name or "CTMod") end end end
+		end
+	end)
+
+	local function updateActionConfirmation(value, button, confirm, other1, other2, option1, option2)
+		if value then
+			button:Enable();
+			other1:SetChecked(false); other2:SetChecked(false);
+			module:setOption(option1, nil); module:setOption(option2, nil);
+		else button:Disable(); end
+		confirm:SetChecked(value);
+	end
+
+	function module:update(type, value)
+		if ( type == "char" and value ) then local name, realm = value:match("^CHAR%-([^-]+)%-(.+)$"); if (name and realm) then self:setOption("char", nil); populateAddonsList(value) else importRealm = value; hideAddonsList(); self:setOption("char", nil); importSetPlayer = 1; populateCharDropdown(); importSetPlayer = nil; CT_LibraryDropdown1Label:Show(); CT_LibraryDropdown1:Show(); end
+		elseif type == "canDelete" or type == "canImport" or type == "canExport" then
+			local a = optionsFrame.actions;
+			if type == "canDelete" then
+				updateActionConfirmation(value, a.deleteButton, a.confirmDelete, a.confirmImport, a.confirmExport, "canImport", "canExport");
+			elseif type == "canImport" then
+				updateActionConfirmation(value, a.importButton, a.confirmImport, a.confirmDelete, a.confirmExport, "canDelete", "canExport");
+			else
+				updateActionConfirmation(value, a.exportButton, a.confirmExport, a.confirmImport, a.confirmDelete, "canImport", "canDelete");
+			end
+		end
+	end
+
+	function module.frame()
+		local addonsTable = { };
+		local optionsTable = {
+			"font#tl:5:-5#v:GameFontNormalLarge#" .. L["CT_Library/SettingsImport/Profiles/Heading"],
+			"font#tl:20:-30#v:GameFontNormal#" .. L["CT_Library/SettingsImport/Profiles/InternalSubHeading"],
+			"font#tl:40:-50#n:CT_LibraryDropdown0Label#v:ChatFontNormal#" .. L["CT_Library/SettingsImport/Profiles/InternalServerLabel"],
+			"dropdown#s:155:20#tl:100:-51#o:char#n:CT_LibraryDropdown0#i:serverDropdown",
+			"font#tl:40:-75#n:CT_LibraryDropdown1Label#v:ChatFontNormal#" .. L["CT_Library/SettingsImport/Profiles/InternalCharacterLabel"],
+			"dropdown#s:155:20#tl:100:-76#o:char#n:CT_LibraryDropdown1#i:charDropdown",
+			"font#tl:20:-100#v:GameFontNormal#" .. L["CT_Library/SettingsImport/Profiles/ExternalSubHeading"],
+			["button#t:0:-120#s:150:20#v:UIPanelButtonTemplate#" .. L["CT_Library/SettingsImport/Profiles/ExternalButton"]] = {
+				["onclick"] = openClipboardPanel, ["onenter"] = function(button) lib:displayTooltip(button, {L["CT_Library/SettingsImport/Profiles/ExternalButton"],L["CT_Library/SettingsImport/Profiles/ExternalButtonTip"] .. "#0.9:0.9:0.9"},"CT_ABOVEBELOW", 0, 0, CTCONTROLPANEL); end,
+			},
+			["onload"] = function(self) optionsFrame, addonsFrame = self, self.addons; populateServerDropdown(); populateCharDropdown(); module:setOption("canImport", nil); module:setOption("canDelete", nil); module:setOption("canExport", nil); end,
+			["checkbutton#tl:24:-170#s:18:18#i:checkAllButton#Select all"] = {
+				["onclick"] = function(button) local num = 1; while (addonsFrame[tostring(num)]) do if (addonsFrame[tostring(num)]:IsShown()) then addonsFrame[tostring(num)]:SetChecked(button:GetChecked()) end; num = num + 1 end end,
+				["onload"] = function(button) checkAllButton = button; button:SetAlpha(0.75); button.text:SetFontObject(GameFontNormalSmall) end,
+			},
+			["frame#tl:0:-150#r#i:addons#hidden"] = addonsTable,
+			["frame#i:actions#hidden"] = {
+				"font#tl:5:0#i:title#v:GameFontNormalLarge#" .. L["CT_Library/SettingsImport/Actions/Heading"],
+				"checkbutton#tl:20:-25#i:confirmImport#s:25:25#o:canImport#I want to IMPORT the selected settings.",
+				"font#t:0:-45#i:importNote#s:0:20#l#r#" .. L["CT_Library/SettingsImport/Actions/ImportNote"] .. "#0.5:0.5:0.5",
+				["button#t:0:-65#s:155:30#i:importButton#v:UIPanelButtonTemplate#Import Settings"] = { ["onclick"] = import, ["onenter"] = function(self) self:GetParent().importNote:SetTextColor(0.7, 0.7, 0.3) end, ["onleave"] = function(self) self:GetParent().importNote:SetTextColor(0.5, 0.5, 0.5) end },
+				"checkbutton#tl:20:-105#i:confirmDelete#s:25:25#o:canDelete#I want to DELETE the selected settings.",
+				"font#t:0:-125#i:deleteNote#s:0:20#l#r##0.5:0.5:0.5",
+				["button#t:0:-145#s:155:30#i:deleteButton#v:UIPanelButtonTemplate#Delete Settings"] = { ["onclick"] = delete, ["onenter"] = function(self) self:GetParent().deleteNote:SetTextColor(0.9, 0.4, 0.4) end, ["onleave"] = function(self) self:GetParent().deleteNote:SetTextColor(0.5, 0.5, 0.5) end },
+				"checkbutton#tl:20:-25#i:confirmExport#s:25:25#o:canExport#I want to EXPORT the selected settings.#hidden",
+				"font#t:0:-45#i:exportNote#s:0:20#l#r#" .. L["CT_Library/SettingsImport/Actions/ExportNote"] .. "#0.5:0.5:0.5#hidden",
+				["button#t:0:-65#s:155:30#i:exportButton#v:UIPanelButtonTemplate#Generate String#hidden"] = { ["onclick"] = export, ["onenter"] = function(self) self:GetParent().exportNote:SetTextColor(0.7, 0.7, 0.3) end, ["onleave"] = function(self) self:GetParent().exportNote:SetTextColor(0.5, 0.5, 0.5) end },
+			},
+		};
+		tinsert(addonsTable, "font#tl:5:0#v:GameFontNormalLarge#" .. L["CT_Library/SettingsImport/AddOns/Heading"]);
+		local num = 0;
+		for key, value in ipairs(modules) do if ( value ~= module and value.options ) then num = num + 1; tinsert(addonsTable, "checkbutton#i:"..num.."#tl:20:-"..(num * 20 + 20)); end end
+		return "frame#all", optionsTable;
+	end
 end
 
 -----------------------------------------------

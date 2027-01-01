@@ -47,7 +47,6 @@ CT_Library embeds the following addon libraries:
 - LibStub by Kaelten et al. (public domain)
 - LibDeflate by Haoqian He (zlib license)
 - AceSerializer-3.0 by Nevcairiel et al. (see Libs\Ace3\Ace3-License.txt)
-- TaintLess by foxlit (unmodified distribution of xml authorized)
 
 To limit download sizes, CT_Library excludes extra files from each library
 such as tutorials/instructions or .xml and .toc files that simply point 
