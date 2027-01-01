@@ -1,0 +1,18 @@
+CT_Tracker (12.3.0) 2026-12-30
+- Initial standalone CT_Tracker release, with its own control-panel options and /cttrack or /cttracker slash commands.
+- Added a custom objective tracker for supported modern clients, leaving the native tracker available when the module is disabled or unsupported.
+- Added Edit Mode positioning and layout integration; custom layout selection or creation is available through /cttrack profile or /cttracker profile.
+- Added configurable tracker width, height, growth direction, locking, screen clamping, background, border and opacity.
+- Added whole-tracker, individual-quest and subsection expand/collapse controls, including an adjustable divider size and dynamic subsection buttons.
+- Added pinned tracked quests, campaign grouping, current-zone priority followed by alphabetical zone sorting, and optional auto-tracking of newly accepted quests.
+- Added left-click quest tracking, right-click map opening and synchronization with native quest tracking.
+- Added world quests, dungeon/raid/delve/scenario and Mythic+ objectives, tracked recipes/professions and achievements; added Mythic+ timer and affix display.
+- Added native quest, campaign, world quest and instance icons, configurable quest icon size, text sizes and colors, quest levels and objective padding.
+- Added objective bullet, progress bar, quest-level and subsection divider color modes, including custom gradients and previews.
+- Added configurable quest item placement and combat hiding, while retaining supported quest items, progress bars and instance/world quest content at the tracker anchor.
+- Added native game and shared-media sounds for objective changes, objective completion, quest completion and quest-starting item pickups, with speaker previews.
+- Added guarded quest API reads and restricted-value handling for Midnight; retained safe fallback models when data is temporarily unavailable.
+- Reused quest rows, objective text, textures and item/progress widgets to reduce frame allocations during tracker refreshes.
+- Coalesced quest and bag events, bounded passive refreshes, and reused unchanged section and quest models.
+- Reduced idle scheduler activity, throttled countdown and combat progress updates, and improved sound snapshot reuse and completion deduplication.
+- Added option tooltips and preserved the independent native tracker behavior on unsupported clients.
