@@ -1,7 +1,17 @@
 CT_Library (12.3.0) 2026-12-30
--  CT_library_modern.lua added to update to import handler. Import and export strings compatibility correctly allowing string based imports.
+- Separated modern library extensions into CT_Library_Modern.lua and tracker Edit Mode integration into CT_Library_TrackerProfiles.lua.
+- Added CT_Tracker module registration, settings migration and Help listing support, including the not-installed listing.
+- Updated the control panel to select the correct registered module and respect its listing capacity.
+- Corrected frame initialization, slash-command registration and deferred first-load hooks.
+- Improved event registration and dispatch to tolerate unavailable events and listener changes during dispatch.
+- Corrected after-combat queue processing to drain pending work once and preserve nil arguments.
+- Added versioned clipboard settings import and export with length and checksum validation, retaining legacy import support.
+- Restricted settings sharing to approved fields; excluded private character identification, mail logs and expense history from exported settings.
+- Added validation and merge handling for imported color, position and tracker settings without overwriting unrelated recipient data.
+- Reduced processing and allocations during profile copying and settings panel operations.
+- Added custom Edit Mode layout selection/creation support for CT_Tracker, with opt-in prompts and profile reset handling.
 
-- CT_Library (12.0.0) 2026-06-22
+CT_Library (12.0.0) 2026-06-22
 - Update for WoW: Midnight (interface 120000)
 - Added shared Midnight compatibility helpers on CT_Library: safeValue (secret-value sanitizer), safeBool (secret-boolean sanitizer), getSpellName, DebuffTypeColor fallback, getMerchantItemInfo, isSpellOverlayed
 - regEvent now tolerates events that no longer exist on the current client instead of erroring

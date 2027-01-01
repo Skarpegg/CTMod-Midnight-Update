@@ -111,8 +111,10 @@ function modern.installTooltip(lib)
 							local pieces = {strsplit(":", splitrow[j])}
 							local isAllNums = true
 							for k, piece in ipairs(pieces) do
-								if (not tonumber(piece) or tonumber(piece) < 0 or tonumber(piece) > 1) then
-									isAllNums = false
+								local value = tonumber(piece);
+								if not value or value < 0 or value > 1 then
+									isAllNums = false;
+									break;
 								end
 							end						
 							if (not leftR and #pieces >= 3 and isAllNums) then
@@ -128,7 +130,7 @@ function modern.installTooltip(lib)
 								end
 							elseif (not wrap and #pieces == 1 and pieces[1] == "w") then
 								wrap = true
-							elseif (not size and #pieces == 2 and pieces[1] == "s") then
+							elseif (#pieces == 2 and pieces[1] == "s") then
 								lineHeight[i] = tonumber(pieces[2])
 							elseif (not leftText) then
 								leftText = splitrow[j]
@@ -163,18 +165,9 @@ end
 
 -- Slash command registration and alias replacement.
 function modern.installSlashCommands(lib)
-	local numSlashCmds;
-	if (not numSlashCmds) then
-		numSlashCmds = 0;
-		local cmd = true;
-		while (cmd) do
-			local count = numSlashCmds + 1;
-			cmd = _G["SLASH_CT_SLASHCMD" .. count .. "1"];
-			if (not cmd) then
-				break;
-			end
-			numSlashCmds = count;
-		end
+	local numSlashCmds = 0;
+	while _G["SLASH_CT_SLASHCMD" .. (numSlashCmds + 1) .. "1"] do
+		numSlashCmds = numSlashCmds + 1;
 	end
 
 	function lib:setSlashCmd(func, ...)
@@ -233,13 +226,11 @@ end
 
 -- Native and internal event dispatch with copy-on-mutation.
 function modern.installEvents(lib)
-	local frame, eventTable;
-	frame = CreateFrame("Frame");
+	local frame, eventTable = CreateFrame("Frame"), {};
 
 	function lib:regEvent(event, func)
 		event = strupper(event);
 		if (type(func) ~= "function") then return; end
-		if (not eventTable) then eventTable = {}; end
 		local oldFunc = eventTable[event];
 		if (not oldFunc) then
 			-- CONTROL_PANEL_VISIBILITY is dispatched internally, not by WoW.
@@ -264,7 +255,6 @@ function modern.installEvents(lib)
 	end
 
 	function lib:unregEvent(event, func)
-		if (not eventTable) then return; end
 		event = strupper(event);
 		local eventFuncs = eventTable[event];
 		if (not eventFuncs) then return; end
@@ -272,21 +262,19 @@ function modern.installEvents(lib)
 		if (type(eventFuncs) == "table") then
 			-- A missing callback cannot identify which shared listener to remove.
 			if (not func) then return; end
-			local updated, removed = {}, false;
-			for _, callback in ipairs(eventFuncs) do
-				if (not removed and callback == func) then
-					removed = true;
-				else
-					tinsert(updated, callback);
-				end
+			local removed;
+			for i, callback in ipairs(eventFuncs) do
+				if callback == func then removed = i; break; end
 			end
-			if (not removed) then return; end
-			if (#updated > 1) then
-				eventTable[event] = updated;
-			elseif (#updated == 1) then
-				eventTable[event] = updated[1];
+			if not removed then return; end
+			local count = #eventFuncs;
+			if count == 2 then
+				eventTable[event] = eventFuncs[3 - removed];
 			else
-				eventTable[event] = nil;
+				local updated = {};
+				for i = 1, removed - 1 do updated[i] = eventFuncs[i]; end
+				for i = removed + 1, count do updated[i - 1] = eventFuncs[i]; end
+				eventTable[event] = updated;
 			end
 		else
 			-- Preserve the legacy single-listener/no-argument form.
@@ -299,7 +287,7 @@ function modern.installEvents(lib)
 	end
 
 	local function eventHandler(self, event, ...)
-		local eventFuncs = eventTable and eventTable[event];
+		local eventFuncs = eventTable[event];
 		if (type(eventFuncs) == "table") then
 			-- Copy-on-mutation keeps this ordered snapshot stable. Registration
 			-- changes take effect on the next dispatch (including nested events),
@@ -326,14 +314,12 @@ function modern.installTimers(lib)
 		end
 
 		if ( repeatFunc ) then
-			if (timerRepeatingFuncs[repeatFunc]) then
-				timerRepeatingFuncs[repeatFunc]:Cancel();
-			end
+			local previous = timerRepeatingFuncs[repeatFunc];
+			if previous then previous:Cancel(); end
 			timerRepeatingFuncs[repeatFunc] = C_Timer.NewTicker(time, repeatFunc);
 		else
-			if (timerFuncs[func]) then
-				timerFuncs[func]:Cancel();
-			end
+			local previous = timerFuncs[func];
+			if previous then previous:Cancel(); end
 			local timer;
 			timer = C_Timer.NewTimer(time, function(...)
 				if (timerFuncs[func] == timer) then
@@ -346,33 +332,26 @@ function modern.installTimers(lib)
 	end
 
 	function lib:unschedule(func, isRepeat)
-		if ( not func ) then
-			return;
-		end
-
-		if ( isRepeat ) then
-			if ( timerRepeatingFuncs[func] ) then
-				timerRepeatingFuncs[func]:Cancel();
-				timerRepeatingFuncs[func] = nil;
-			end
-		else
-			if ( timerFuncs[func] ) then
-				timerFuncs[func]:Cancel();
-				timerFuncs[func] = nil;
-			end
+		if not func then return; end
+		local timers = isRepeat and timerRepeatingFuncs or timerFuncs;
+		local timer = timers[func];
+		if timer then
+			timer:Cancel();
+			timers[func] = nil;
 		end
 	end
 end
 
 -- One-shot post-combat actions with nil argument preservation.
 function modern.installCombatQueue(lib)
-	local queueDuringCombat = {}
+	local queueDuringCombat;
 	local errorFreeAfterCombat = true
 
 	function lib:afterCombat(func, ...)
 		if InCombatLockdown() then
 			local entry = {func, ...};
 			entry.n = 1 + select("#", ...);
+			queueDuringCombat = queueDuringCombat or {};
 			tinsert(queueDuringCombat, entry)
 		else
 			func(...)
@@ -381,7 +360,8 @@ function modern.installCombatQueue(lib)
 
 	lib:regEvent("PLAYER_REGEN_ENABLED", function()
 		local pending = queueDuringCombat;
-		queueDuringCombat = {};
+		if not pending then return; end
+		queueDuringCombat = nil;
 		for __, funcAndArgs in ipairs(pending) do
 			local retOK, msg = pcall(unpack(funcAndArgs, 1, funcAndArgs.n))
 			if not retOK and msg and errorFreeAfterCombat then
@@ -482,10 +462,20 @@ function modern.installProfileSharing(lib)
 		end
 	end
 
+	local function atMostKeys(source, limit)
+		local key = next(source);
+		for i = 1, limit do
+			if key == nil then return true; end
+			key = next(source, key);
+		end
+		return key == nil;
+	end
+
 	-- Strict settings-only sharing schema for CTMod 12.3.0.
 	-- Export never scans profile/alt lists or copies arbitrary keys or text.
-	-- The schema is derived from the bundled modules' fixed option declarations.
-	do
+	-- Defer all schema tables until the first sharing operation.
+	local getFields, scalar, buffWindows;
+	local function initializeSchema()
 		local declarations = {
 			CT_BarMod = [=[
 backdropShow|barColumns|barFaded|barFadedCombat|barFlipHorizontal|barFlipVertical|barHideInCombat|
@@ -551,7 +541,7 @@ questLevels|watchframeAutoTrackNewestAcceptedQuest|watchframeCollapseResizeMode|
 watchframeHideInCombat|watchframeModernBackdrop|watchframeModernBackdropColor|
 watchframeModernBackdropOpacity|watchframeModernBackground|watchframeModernClamped|watchframeModernHeight|watchframeModernHeightOverride|
 watchframeModernHideBorder|watchframeModernLocked|watchframeModernWidth|watchframeObjectiveBulletGradient|
-watchframeObjectiveBulletSize|watchframeObjectiveTextSize|watchframePinTrackedQuest|
+watchframeNativeIconSize|watchframeObjectiveBulletSize|watchframeObjectiveTextSize|watchframePinTrackedQuest|
 watchframeProgressBarGradient|watchframeQuestItemSide|watchframeQuestLevelGradient|watchframeDividerGradient|watchframeDividerSize|
 watchframeQuestTextPadding|watchframeQuestTitleTextSize|watchframeShowCollapseQuests|
 watchframeShowQuestControlTooltip|watchframeShowQuestDisclosure|watchframeShowTrackerToggle|
@@ -644,16 +634,6 @@ Status Bar|Talking Head|Vehicle Bar|Zone Ability Button|
 			elseif addon == "CT_BuffMod" then out.visWindow = true;
 			end
 		end
-		local function getFields(addon)
-			local out = fields[addon];
-			if out or not declarations or not declarations[addon] then return out; end
-			out = set(declarations[addon]);
-			buildFields(addon, out);
-			fields[addon] = out;
-			declarations[addon] = nil;
-			if not next(declarations) then declarations, buildFields = nil, nil; end
-			return out;
-		end
 		local points = set("TOP|TOPLEFT|TOPRIGHT|BOTTOM|BOTTOMLEFT|BOTTOMRIGHT|LEFT|RIGHT|CENTER");
 		local anchors = set("UIParent|WorldFrame|Minimap|MiniMapCluster|UIParentManagedFrameContainer");
 		local units = set("player|vehicle|pet|target|focus");
@@ -711,54 +691,89 @@ Status Bar|Talking Head|Vehicle Bar|Zone Ability Button|
 			if seventh ~= nil then out[7] = seventh; end
 			return out;
 		end
-		local function scalar(addon, k, v)
+		-- Classify special settings once, when the module's allowlist expands.
+		-- True means an ordinary boolean/number; other rules replace that
+		-- marker in the same table. The set of accepted keys is unchanged.
+		local function classify(addon, k)
 			if colors[k] or (addon == "CT_Tracker" and k:match("^watchframe%a+CustomColor[1-4]?$"))
 				or (addon == "CT_RaidAssist" and k:match("^CTRAWindow%d+_Color") and not k:match("Class$")) then
-				return tupleColor(v);
+				return "color";
 			end
-			if k:match("^MOVABLE%-") then return position(v, "movable"); end
-			if k == "position" then return position(v, addon == "CT_BuffMod" and "buff" or "timer"); end
-			if addon == "CT_Viewport" and k == "savedViewport" then
+			if k:match("^MOVABLE%-") then return "movable"; end
+			if k == "position" then return addon == "CT_BuffMod" and "buff" or "timer"; end
+			if addon == "CT_Viewport" and k == "savedViewport" then return "viewport"; end
+			-- Never share user-defined conditional expressions or their mode flags.
+			if k == "visAdvanced" or k == "pageAdvanced" or k == "visBasic" or k == "pageBasic" then return "blocked"; end
+			if k:match("^barVisibility%d*$") or k:match("^barPaging%d*$") then return "one"; end
+			if k == "visWindow" then return "visibility"; end
+			if addon == "CT_BarMod" and k:match("^flyoutDirection%d*$") then return directions; end
+			if (addon == "CT_BarMod" or addon == "CT_BottomBar" or addon == "CT_RaidAssist") and (k:match("^orientation") or k:match("_Orientation$")) then return orientations; end
+			local whitelist = stringValues[addon] and stringValues[addon][k];
+			if whitelist then return whitelist; end
+			if addon == "CT_Tracker" then
+				if k == "watchframeModernHeightOverride" then return "height"; end
+				if k == "watchframeDividerSize" then return "divider"; end
+				if k == "watchframeSubsectionHeaderTextSize" then return "size8To32"; end
+				if k == "watchframeNativeIconSize" then return "questIconSize"; end
+			end
+			if (addon == "CT_Core" or addon == "CT_Tracker") and trackerNumbers[k] then return "trackerNumber"; end
+			return true;
+		end
+
+		local function getFields(addon)
+			local out = fields[addon];
+			if out or not declarations or not declarations[addon] then return out; end
+			out = set(declarations[addon]);
+			buildFields(addon, out);
+			for k in pairs(out) do out[k] = classify(addon, k); end
+			fields[addon] = out;
+			declarations[addon] = nil;
+			if not next(declarations) then declarations, buildFields, classify = nil, nil, nil; end
+			return out;
+		end
+
+		local function scalar(rule, v)
+			if rule == true then
+				if type(v) == "boolean" or number(v, -100000, 100000) then return v; end
+			elseif rule == "color" then
+				return tupleColor(v);
+			elseif rule == "movable" or rule == "buff" or rule == "timer" then
+				return position(v, rule);
+			elseif rule == "viewport" then
 				if type(v) ~= "table" then return; end
 				local out = {};
 				for i = 1, 4 do if not number(v[i], 0, 20000) then return; end; out[i] = v[i]; end
 				return out;
-			end
-			-- Never move a user-defined conditional expression, or its mode flag.
-			if k == "visAdvanced" or k == "pageAdvanced" or k == "visBasic" or k == "pageBasic" then return; end
-			if k:match("^barVisibility%d*$") or k:match("^barPaging%d*$") then if v == 1 then return v; end; return; end
-			if k == "visWindow" then if v == 1 or v == 2 then return v; end; return; end
-			local whitelist = stringValues[addon] and stringValues[addon][k];
-			if addon == "CT_BarMod" and k:match("^flyoutDirection%d*$") then whitelist = directions; end
-			if (addon == "CT_BarMod" or addon == "CT_BottomBar" or addon == "CT_RaidAssist") and (k:match("^orientation") or k:match("_Orientation$")) then whitelist = orientations; end
-			if type(v) == "string" then
-				if whitelist and whitelist[v] then
-					if whitelist == gradient then
+			elseif rule == "one" then
+				if v == 1 then return v; end
+			elseif rule == "visibility" then
+				if v == 1 or v == 2 then return v; end
+			elseif rule == "height" then
+				-- Explicit false resets the local override without touching native geometry.
+				if v == false or (number(v, 160, 1600) and v % 10 == 0) then return v; end
+			elseif rule == "divider" then
+				if number(v, 1, 24) and v == math.floor(v) then return v; end
+			elseif rule == "size8To32" then
+				if number(v, 8, 32) and v == math.floor(v) then return v; end
+			elseif rule == "questIconSize" then
+				-- Older shared profiles allowed 8-17px; migrate those to
+				-- the new minimum rather than silently losing the preference.
+				if number(v, 8, 48) and v == math.floor(v) then return math.max(18, v); end
+			elseif rule == "trackerNumber" then
+				if number(v, 0, 20000) then return v; end
+			elseif type(rule) == "table" then
+				if type(v) == "string" then
+					if not rule[v] then return; end
+					if rule == gradient then
 						if v == "Default" then return false; elseif v == "Gradient" then return true; end
 					end
 					return v;
+				elseif rule == gradient then
+					if type(v) == "boolean" then return v; end
+				elseif rule == orientations then
+					if type(v) == "boolean" or number(v, -100000, 100000) then return v; end
 				end
-				return;
 			end
-			if whitelist == gradient then
-				if type(v) == "boolean" then return v; end; return;
-			end
-			if whitelist and not k:match("^orientation") and not k:match("_Orientation$") then return; end
-			if addon == "CT_Tracker" and k == "watchframeModernHeightOverride" then
-				-- Explicitly turn off the local override without touching native geometry.
-				if v == false then return false; end
-				if number(v, 160, 1600) and v % 10 == 0 then return v; end; return;
-			end
-			if addon == "CT_Tracker" and k == "watchframeDividerSize" then
-				if number(v, 1, 24) and v == math.floor(v) then return v; end; return;
-			end
-			if addon == "CT_Tracker" and k == "watchframeSubsectionHeaderTextSize" then
-				if number(v, 8, 32) and v == math.floor(v) then return v; end; return;
-			end
-			if (addon == "CT_Core" or addon == "CT_Tracker") and trackerNumbers[k] then
-				if number(v, 0, 20000) then return v; end; return;
-			end
-			if type(v) == "boolean" or number(v, -100000, 100000) then return v; end
 		end
 		local function buffWindows(source)
 			if type(source) ~= "table" then return; end
@@ -770,13 +785,19 @@ Status Bar|Talking Head|Vehicle Bar|Zone Ability Button|
 					local primary;
 					local p = type(w.primaryOptionsList) == "table" and w.primaryOptionsList[1];
 					if type(p) == "table" then
-						for k in pairs(fields.CT_BuffMod) do
-							local value = p[k];
-							if k ~= "windowOptionsList" and value ~= nil then
-								local approved = scalar("CT_BuffMod", k, value);
-								if approved ~= nil then
-									primary = primary or {};
-									primary[k] = approved;
+						local allowed = fields.CT_BuffMod;
+						-- Most saved windows have only a few overrides. A smaller
+						-- probe keeps dense and metatable-backed profiles cheap.
+						local sparse = getmetatable(p) == nil and atMostKeys(p, 12);
+						for k in pairs(sparse and p or allowed) do
+							if not sparse or allowed[k] then
+								local value = p[k];
+								if k ~= "windowOptionsList" and value ~= nil then
+									local approved = scalar(allowed[k], value);
+									if approved ~= nil then
+										primary = primary or {};
+										primary[k] = approved;
+									end
 								end
 							end
 						end
@@ -791,70 +812,70 @@ Status Bar|Talking Head|Vehicle Bar|Zone Ability Button|
 			end
 			return out;
 		end
-		function lib:copyShareableProfile(source, addon, forExport)
-			local out = {};
-			if type(source) ~= "table" then return out; end
-			local allowed = getFields(addon);
-			if not allowed then return out; end
-			-- BarMod and RaidAssist have large indexed allowlists. For small
-			-- plain profiles, visit only existing keys and read values only
-			-- for explicit allowlist matches. Bound this probe, retaining
-			-- the original fixed-schema traversal for larger profiles.
-			if (addon == "CT_BarMod" or addon == "CT_RaidAssist") and not getmetatable(source) then
-				local key = next(source);
-				for i = 1, 32 do
-					if key == nil then break end
-					key = next(source, key);
-				end
-				if key == nil then
-					for k in pairs(source) do
-						if allowed[k] then out[k] = scalar(addon, k, source[k]); end
-					end
-					return out;
-				end
-			end
-			-- Visit only declared keys; false is a saved setting, not absent.
-			for k in pairs(allowed) do
-				local value = source[k];
-				if value ~= nil then
-					if addon == "CT_BuffMod" and k == "windowOptionsList" then
-						out[k] = buffWindows(value);
-					else
-						out[k] = scalar(addon, k, value);
-					end
-				end
-			end
-			-- New exports from an ordinary-height tracker include an explicit reset.
-			-- Older partial import strings remain non-destructive: an omitted key
-			-- must not silently change the recipient's existing height preference.
-			if forExport and addon == "CT_Tracker" and source.watchframeModernHeightOverride == nil and next(out) then
-				out.watchframeModernHeightOverride = false;
+		return getFields, scalar, buffWindows;
+	end
+
+	function lib:copyShareableProfile(source, addon, forExport)
+		local out = {};
+		if type(source) ~= "table" then return out; end
+		if initializeSchema then
+			getFields, scalar, buffWindows = initializeSchema();
+			initializeSchema = nil;
+		end
+		local allowed = getFields(addon);
+		if not allowed then return out; end
+		-- BarMod and RaidAssist have large indexed allowlists. For small
+		-- plain profiles, visit only existing keys and read values only
+		-- for explicit allowlist matches. Bound this probe, retaining
+		-- the original fixed-schema traversal for larger profiles.
+		if (addon == "CT_BarMod" or addon == "CT_RaidAssist") and not getmetatable(source) and atMostKeys(source, 32) then
+			for k in pairs(source) do
+				local rule = allowed[k];
+				if rule then out[k] = scalar(rule, source[k]); end
 			end
 			return out;
 		end
-		-- Overlay only approved settings. Replace color/position tuples atomically,
-		-- never overwrite the recipient's private records or custom condition text.
-		function lib:mergeShareableProfile(source, destination, addon)
-			local incoming = self:copyShareableProfile(source, addon);
-			if not next(incoming) then return; end
-			local result = self:copyTable(destination);
-			for k, v in pairs(incoming) do
+		-- Visit only declared keys; false is a saved setting, not absent.
+		for k, rule in pairs(allowed) do
+			local value = source[k];
+			if value ~= nil then
 				if addon == "CT_BuffMod" and k == "windowOptionsList" then
-					if type(result[k]) ~= "table" then result[k] = {}; end
-					for id, window in pairs(v) do
-						local target = result[k][id];
-						if type(target) ~= "table" then target = {}; result[k][id] = target; end
-						if window.unitId then target.unitId = window.unitId; end
-						if window.primaryOptionsList then
-							if type(target.primaryOptionsList) ~= "table" then target.primaryOptionsList = {}; end
-							if type(target.primaryOptionsList[1]) ~= "table" then target.primaryOptionsList[1] = {}; end
-							for option, value in pairs(window.primaryOptionsList[1]) do target.primaryOptionsList[1][option] = value; end
-						end
-					end
-				else result[k] = v; end
+					out[k] = buffWindows(value);
+				else
+					out[k] = scalar(rule, value);
+				end
 			end
-			return result;
 		end
+		-- New exports from an ordinary-height tracker include an explicit reset.
+		-- Older partial import strings remain non-destructive: an omitted key
+		-- must not silently change the recipient's existing height preference.
+		if forExport and addon == "CT_Tracker" and source.watchframeModernHeightOverride == nil and next(out) then
+			out.watchframeModernHeightOverride = false;
+		end
+		return out;
+	end
+	-- Overlay only approved settings. Replace color/position tuples atomically,
+	-- never overwrite the recipient's private records or custom condition text.
+	function lib:mergeShareableProfile(source, destination, addon)
+		local incoming = self:copyShareableProfile(source, addon);
+		if not next(incoming) then return; end
+		local result = self:copyTable(destination);
+		for k, v in pairs(incoming) do
+			if addon == "CT_BuffMod" and k == "windowOptionsList" then
+				if type(result[k]) ~= "table" then result[k] = {}; end
+				for id, window in pairs(v) do
+					local target = result[k][id];
+					if type(target) ~= "table" then target = {}; result[k][id] = target; end
+					if window.unitId then target.unitId = window.unitId; end
+					if window.primaryOptionsList then
+						if type(target.primaryOptionsList) ~= "table" then target.primaryOptionsList = {}; end
+						if type(target.primaryOptionsList[1]) ~= "table" then target.primaryOptionsList[1] = {}; end
+						for option, value in pairs(window.primaryOptionsList[1]) do target.primaryOptionsList[1][option] = value; end
+					end
+				end
+			else result[k] = v; end
+		end
+		return result;
 	end
 end
 
@@ -880,14 +901,17 @@ end
 
 -- Color and opacity callbacks with interactive change detection.
 function modern.createColorCallbacks()
+	local function swatchOption(self)
+		local object, option = self.object, self.option;
+		if type(option) == "function" then option = option(); end
+		return object, option, object:getDisplayValue(option);
+	end
 	local function colorSwatchCancel()
 		local self = ColorPickerFrame.object;
 		if not self then return end
 		local r, g, b = self.r or 1, self.g or 1, self.b or 1;
 		local a = self.opacity or 1;
-		local object, option = self.object, self.option;
-		if (type(option) == "function") then option = option(); end
-		local colors = object:getDisplayValue(option);
+		local object, option, colors = swatchOption(self);
 		if colors and colors[1] == r and colors[2] == g and colors[3] == b and colors[4] == a then return end
 		if (colors) then colors[1], colors[2], colors[3] = r, g, b; colors[4] = a; end
 		object:setOption(option, colors, true, true);
@@ -899,9 +923,7 @@ function modern.createColorCallbacks()
 		if not self then return end
 		local r, g, b = ColorPickerFrame:GetColorRGB();
 		if customR then r, g, b = customR, customG, customB end
-		local object, option = self.object, self.option;
-		if (type(option) == "function") then option = option(); end
-		local colors = object:getDisplayValue(option);
+		local object, option, colors = swatchOption(self);
 		if colors and colors[1] == r and colors[2] == g and colors[3] == b then return end
 		if (colors) then colors[1], colors[2], colors[3] = r, g, b; else colors = {r, g, b, 1} end
 		object:setOption(option, colors, true, true);
@@ -924,9 +946,8 @@ function modern.createColorCallbacks()
 				a = 1;
 			end
 		end
-		local object, option = self.object, self.option;
-		if (type(option) == "function") then option = option(); end
-		local colors = object:getDisplayValue(option) or {self.r, self.g, self.b};
+		local object, option, colors = swatchOption(self);
+		colors = colors or {self.r, self.g, self.b};
 		if colors[4] == a then return end
 		colors[4] = a;
 		object:setOption(option, colors, true, true);
@@ -1046,6 +1067,13 @@ function modern.installControlPanel(lib, libPublic, modules, L, eventHandler)
 			["onenter"] = function(self) local hover = self.parent.hover; hover:ClearAllPoints(); hover:SetPoint("RIGHT", self); hover:Show(); end,
 			["onleave"] = function(self) self.parent.hover:Hide(); end, ["onclick"] = selectControlPanelModule,
 		};
+		local listing = {
+				"font#tl:-5:0#s:285:64#" .. L["CT_Library/Introduction"] .. "#t", "texture#tl:0:-64#br:tr:-25:-65#1:1:1", "font#tl:-3:-69#v:GameFontNormalLarge#" .. L["CT_Library/ModListing"], "texture#i:hover#l:5:0#s:290:25#hidden#1:1:1:0.125", "texture#i:select#l:5:0#s:290:25#hidden#1:1:1:0.25",
+		};
+		for row = 1, 15 do
+			local slot = row <= 13 and 702 + row or 687 + row;
+			listing["button#i:" .. slot .. "#hidden#s:263:25#tl:17:" .. (-60 - row * 25)] = modListButtonTemplate;
+		end
 		return "frame#st:DIALOG#n:CTCONTROLPANEL#clamped#movable#t:mid:0:400#s:300:495", {
 			"backdrop#tooltip#0:0:0:0.80",
 			["onshow"] = function(self)
@@ -1069,20 +1097,17 @@ function modern.installControlPanel(lib, libPublic, modules, L, eventHandler)
 				"font#tl#br:bl:296:0#CTMod Midnight Port", "texture#i:bg#all#1:1:1:0.25#BACKGROUND",
 				["button#tr:3:6#s:32:32#"] = {
 					["onload"] = function(button) button:SetNormalTexture("Interface\\Buttons\\UI-Panel-MinimizeButton-Up"); button:SetDisabledTexture("Interface\\Buttons\\UI-Panel-MinimizeButton-Up"); button:SetPushedTexture("Interface\\Buttons\\UI-Panel-MinimizeButton-Down"); button:SetHighlightTexture("Interface\\Buttons\\UI-Panel-MinimizeButton-Highlight"); end,
-					["onclick"] = function() PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON); CTCONTROLPANEL:Hide(); end,
+					["onclick"] = function() PlaySound((SOUNDKIT and SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON) or 1115); CTCONTROLPANEL:Hide(); end,
 				},
 				["button#tr:-18:6#s:32:32#n:CTControlPanelMinimizeButton"] = {
 					["onload"] = function(button) button:SetNormalTexture("Interface\\Buttons\\UI-Panel-SmallerButton-Up"); button:SetDisabledTexture("Interface\\Buttons\\UI-Panel-SmallerButton-Up"); button:SetPushedTexture("Interface\\Buttons\\UI-Panel-SmallerButton-Down"); button:SetHighlightTexture("Interface\\Buttons\\UI-Panel-MinimizeButton-Highlight"); end,
-					["onclick"] = function(button) PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON); lib:toggleMinimizeControlPanel(); end,
+					["onclick"] = function(button) PlaySound((SOUNDKIT and SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON) or 1115); lib:toggleMinimizeControlPanel(); end,
 				},
 				["onenter"] = function(self) lib:displayPredefinedTooltip(self, "DRAG"); self.bg:SetVertexColor(1, 0.9, 0.5); end, ["onleave"] = function(self) self.bg:SetVertexColor(1, 1, 1); end,
 				["onmousedown"] = function(self, button) if ( button == "LeftButton" ) then self.parent:StartMoving(); end end,
 				["onmouseup"] = function(self, button) if ( button == "LeftButton" ) then self.parent:StopMovingOrSizing() elseif ( button == "RightButton" ) then local parent = self.parent; parent:ClearAllPoints(); parent:SetPoint("CENTER", UIParent); end end,
 			},
-			["frame#s:300:0#tl:15:-30#b:0:15#i:listing"] = {
-				"font#tl:-5:0#s:285:64#" .. L["CT_Library/Introduction"] .. "#t", "texture#tl:0:-64#br:tr:-25:-65#1:1:1", "font#tl:-3:-69#v:GameFontNormalLarge#" .. L["CT_Library/ModListing"], "texture#i:hover#l:5:0#s:290:25#hidden#1:1:1:0.125", "texture#i:select#l:5:0#s:290:25#hidden#1:1:1:0.25",
-				["button#i:703#hidden#s:263:25#tl:17:-85"] = modListButtonTemplate, ["button#i:704#hidden#s:263:25#tl:17:-110"] = modListButtonTemplate, ["button#i:705#hidden#s:263:25#tl:17:-135"] = modListButtonTemplate, ["button#i:706#hidden#s:263:25#tl:17:-160"] = modListButtonTemplate, ["button#i:707#hidden#s:263:25#tl:17:-185"] = modListButtonTemplate, ["button#i:708#hidden#s:263:25#tl:17:-210"] = modListButtonTemplate, ["button#i:709#hidden#s:263:25#tl:17:-235"] = modListButtonTemplate, ["button#i:710#hidden#s:263:25#tl:17:-260"] = modListButtonTemplate, ["button#i:711#hidden#s:263:25#tl:17:-285"] = modListButtonTemplate, ["button#i:712#hidden#s:263:25#tl:17:-310"] = modListButtonTemplate, ["button#i:713#hidden#s:263:25#tl:17:-335"] = modListButtonTemplate, ["button#i:714#hidden#s:263:25#tl:17:-360"] = modListButtonTemplate, ["button#i:715#hidden#s:263:25#tl:17:-385"] = modListButtonTemplate, ["button#i:701#hidden#s:263:25#tl:17:-410"] = modListButtonTemplate, ["button#i:702#hidden#s:263:25#tl:17:-435"] = modListButtonTemplate,
-			},
+			["frame#s:300:0#tl:15:-30#b:0:15#i:listing"] = listing,
 			["frame#s:315:0#tr:-15:-30#b:t:15:-480#i:options#hidden"] = {
 				["onload"] = function(self)
 					local child = CreateFrame("Frame", nil, self); child:SetPoint("TOPLEFT", self); child:SetWidth(300); child:SetHeight(450); self.scrollchild = child;
@@ -1094,21 +1119,28 @@ function modern.installControlPanel(lib, libPublic, modules, L, eventHandler)
 		};
 	end
 
-	local function maximizeControlPanel()
-		controlPanelFrame.isMinimized = nil; controlPanelFrame:SetScript("OnUpdate", resizer);
-		CTControlPanelMinimizeButton:SetNormalTexture("Interface\\Buttons\\UI-Panel-SmallerButton-Up"); CTControlPanelMinimizeButton:SetDisabledTexture("Interface\\Buttons\\UI-Panel-SmallerButton-Up"); CTControlPanelMinimizeButton:SetPushedTexture("Interface\\Buttons\\UI-Panel-SmallerButton-Down");
-		if CT_LibraryOptionsScrollFrameScrollBar then CT_LibraryOptionsScrollFrameScrollBar:Show(); end; CTCONTROLPANEL.listing:Show(); CT_LibraryOptionsScrollFrame:SetScale(1); CT_LibraryOptionsScrollFrame:SetAlpha(1);
-	end
-
-	local function minimizeControlPanel()
-		controlPanelFrame.isMinimized = true; controlPanelFrame:SetScript("OnUpdate", resizer); controlPanelFrame:SetClipsChildren(true);
-		CTControlPanelMinimizeButton:SetNormalTexture("Interface\\Buttons\\UI-Panel-BiggerButton-Up"); CTControlPanelMinimizeButton:SetDisabledTexture("Interface\\Buttons\\UI-Panel-BiggerButton-Up"); CTControlPanelMinimizeButton:SetPushedTexture("Interface\\Buttons\\UI-Panel-BiggerButton-Down");
-		if CT_LibraryOptionsScrollFrameScrollBar then CT_LibraryOptionsScrollFrameScrollBar:Hide(); end; CTCONTROLPANEL.listing:Hide(); CT_LibraryOptionsScrollFrame:SetScale(0.00001); CT_LibraryOptionsScrollFrame:SetAlpha(0);
+	local function setControlPanelMinimized(minimized)
+		controlPanelFrame.isMinimized = minimized and true or nil;
+		controlPanelFrame:SetScript("OnUpdate", resizer);
+		if minimized then controlPanelFrame:SetClipsChildren(true); end
+		local button = CTControlPanelMinimizeButton;
+		local texture = minimized and "Interface\\Buttons\\UI-Panel-BiggerButton-" or "Interface\\Buttons\\UI-Panel-SmallerButton-";
+		button:SetNormalTexture(texture .. "Up"); button:SetDisabledTexture(texture .. "Up"); button:SetPushedTexture(texture .. "Down");
+		local scrollbar, listing = CT_LibraryOptionsScrollFrameScrollBar, CTCONTROLPANEL.listing;
+		if minimized then
+			if scrollbar then scrollbar:Hide(); end
+			listing:Hide();
+		else
+			if scrollbar then scrollbar:Show(); end
+			listing:Show();
+		end
+		CT_LibraryOptionsScrollFrame:SetScale(minimized and 0.00001 or 1);
+		CT_LibraryOptionsScrollFrame:SetAlpha(minimized and 0 or 1);
 	end
 
 	local function displayControlPanel()
 		if ( not controlPanelFrame ) then controlPanelFrame = lib:getFrame(controlPanelSkeleton); tinsert(UISpecialFrames, controlPanelFrame:GetName()); controlPanelFrame.height = maxHeight; controlPanelFrame.width = minWidth; controlPanelFrame.alpha = 0; installControlPanelResizer(controlPanelFrame); else installControlPanelResizer(controlPanelFrame); end
-		maximizeControlPanel(); applyControlPanelLayout(controlPanelFrame); controlPanelFrame:Show();
+		setControlPanelMinimized(false); applyControlPanelLayout(controlPanelFrame); controlPanelFrame:Show();
 	end
 
 	function libPublic:showControlPanel(show)
@@ -1140,7 +1172,7 @@ function modern.installControlPanel(lib, libPublic, modules, L, eventHandler)
 	function CTMod_OnAddonCompartmentLeave() GameTooltip:Hide() end
 
 	function libPublic:toggleMinimizeControlPanel()
-		if (controlPanelFrame) then if (controlPanelFrame.isMinimized) then maximizeControlPanel() else minimizeControlPanel() end end
+		if controlPanelFrame then setControlPanelMinimized(not controlPanelFrame.isMinimized); end
 	end
 
 	function libPublic:showModuleOptions(useCustomFunction)
@@ -1241,6 +1273,13 @@ function modern.installSettingsImport(lib, modules, L, LIBRARY_NAME, registerPse
 		end
 	end
 
+	local function selectProfileDropdown(button, dropdown, value)
+		if value == nil then value = button and button.value; end
+		if type(value) ~= "string" then return; end
+		if dropdown and UIDropDownMenu_SetSelectedValue then UIDropDownMenu_SetSelectedValue(dropdown, value); end
+		module:setOption("char", value);
+	end
+
 	local function populateCharDropdownInit()
 		local players = {};
 		visitCharacterProfiles(function(key, name, realm)
@@ -1248,12 +1287,12 @@ function modern.installSettingsImport(lib, modules, L, LIBRARY_NAME, registerPse
 		end);
 		sort(players);
 		importPlayerCount = #players;
-		local entry = {func = dropdownClick};
+		local entry = {func = selectProfileDropdown, arg1 = CT_LibraryDropdown1};
 		local charKey = module.getCharKey();
 		for _, key in ipairs(players) do
 			local name = key:match("^CHAR%-([^-]+)%-");
 			entry.text = key == charKey and "|cffffff00" .. name or name;
-			entry.value = key;
+			entry.value, entry.arg2 = key, key;
 			if UIDropDownMenu_AddButton then UIDropDownMenu_AddButton(entry); end
 		end
 		if importSetPlayer and importRealm then
@@ -1278,10 +1317,10 @@ function modern.installSettingsImport(lib, modules, L, LIBRARY_NAME, registerPse
 			servers[realm] = (servers[realm] or 0) + 1;
 		end);
 		sort(serverNames);
-		local entry = {func = dropdownClick};
+		local entry = {func = selectProfileDropdown, arg1 = CT_LibraryDropdown0};
 		for _, realm in ipairs(serverNames) do
 			entry.text = realm .. " (" .. servers[realm] .. ")";
-			entry.value = realm;
+			entry.value, entry.arg2 = realm, realm;
 			if UIDropDownMenu_AddButton then UIDropDownMenu_AddButton(entry); end
 		end
 		importPlayerCount = 0;
@@ -1350,7 +1389,10 @@ function modern.installSettingsImport(lib, modules, L, LIBRARY_NAME, registerPse
 		text = "",	-- set by showReloadPrompt(); see below
 		button1 = RELOADUI or ACCEPT,
 		button2 = CANCEL,
-		OnAccept = function() C_UI.Reload(); end,
+		OnAccept = function()
+			local reload = (C_UI and C_UI.Reload) or ReloadUI;
+			if type(reload) == "function" then reload(); end
+		end,
 		timeout = 0,
 		whileDead = true,
 		hideOnEscape = true,
@@ -1662,11 +1704,26 @@ function modern.installSettingsImport(lib, modules, L, LIBRARY_NAME, registerPse
 		end
 	end)
 
+	local function updateActionConfirmation(value, button, confirm, other1, other2, option1, option2)
+		if value then
+			button:Enable();
+			other1:SetChecked(false); other2:SetChecked(false);
+			module:setOption(option1, nil); module:setOption(option2, nil);
+		else button:Disable(); end
+		confirm:SetChecked(value);
+	end
+
 	function module:update(type, value)
 		if ( type == "char" and value ) then local name, realm = value:match("^CHAR%-([^-]+)%-(.+)$"); if (name and realm) then self:setOption("char", nil); populateAddonsList(value) else importRealm = value; hideAddonsList(); self:setOption("char", nil); importSetPlayer = 1; populateCharDropdown(); importSetPlayer = nil; CT_LibraryDropdown1Label:Show(); CT_LibraryDropdown1:Show(); end
-		elseif (type == "canDelete") then local actions = optionsFrame.actions; if (value) then actions.deleteButton:Enable(); actions.confirmImport:SetChecked(false); actions.confirmExport:SetChecked(false); module:setOption("canImport", nil); module:setOption("canExport", nil) else actions.deleteButton:Disable() end; actions.confirmDelete:SetChecked(value);
-		elseif (type == "canImport") then local actions = optionsFrame.actions; if (value) then actions.importButton:Enable(); actions.confirmDelete:SetChecked(false); actions.confirmExport:SetChecked(false); module:setOption("canDelete", nil); module:setOption("canExport", nil) else actions.importButton:Disable() end; actions.confirmImport:SetChecked(value);
-		elseif (type == "canExport") then local actions = optionsFrame.actions; if (value) then actions.exportButton:Enable(); actions.confirmImport:SetChecked(false); actions.confirmDelete:SetChecked(false); module:setOption("canImport", nil); module:setOption("canDelete", nil) else actions.exportButton:Disable() end; actions.confirmExport:SetChecked(value);
+		elseif type == "canDelete" or type == "canImport" or type == "canExport" then
+			local a = optionsFrame.actions;
+			if type == "canDelete" then
+				updateActionConfirmation(value, a.deleteButton, a.confirmDelete, a.confirmImport, a.confirmExport, "canImport", "canExport");
+			elseif type == "canImport" then
+				updateActionConfirmation(value, a.importButton, a.confirmImport, a.confirmDelete, a.confirmExport, "canDelete", "canExport");
+			else
+				updateActionConfirmation(value, a.exportButton, a.confirmExport, a.confirmImport, a.confirmDelete, "canImport", "canDelete");
+			end
 		end
 	end
 
@@ -1737,6 +1794,10 @@ function modern.installHelp(lib, L, LIBRARY_VERSION, registerPseudoModule)
 	
 		helpBeginFrame(-20, 0, "frame#tl:0:%y#br:tr:0:%b");
 			local sNotInstalled = L["CT_Library/Help/WhatIs/NotInstalled"];
+			local function listModule(name, command, available)
+				local label = available and name .. " (/" .. command .. ")" or name .. " (" .. sNotInstalled .. ")";
+				helpAddObject(-10, 14, "font#tl:30:%y#s:0:%s#r#" .. label .. "#" .. (available and textColor0 or textColor3) .. ":l");
+			end
 			helpAddObject(  0,   17, "font#tl:5:%y#v:GameFontNormalLarge#" .. L["CT_Library/Help/WhatIs/Heading"]);
 			helpAddObject( -5,   14, "font#tl:10:%y#s:0:%s#r#" .. L["CT_Library/Help/WhatIs/Line1"] .. "#" .. textColor1 .. ":l");
 			-- Always list Tracker, independently of whether its addon is installed
@@ -1774,24 +1835,20 @@ function modern.installHelp(lib, L, LIBRARY_VERSION, registerPseudoModule)
 			elseif (trackerAvailable) then
 				helpAddObject(-10, 14, "font#tl:30:%y#s:0:%s#r#BarMod and BottomBar (" .. sNotInstalled .. ")#" .. textColor3 .. ":l");
 			end
-			if (CT_BuffMod) then helpAddObject(-10,   14, "font#tl:30:%y#s:0:%s#r#BuffMod (/ctbuff)#" .. textColor0 .. ":l") else helpAddObject(-10,   14, "font#tl:30:%y#s:0:%s#r#BuffMod (" .. sNotInstalled .. ")#" .. textColor3 .. ":l") end
-			if (CT_Core) then
-				helpAddObject(-10,   14, "font#tl:30:%y#s:0:%s#r#Core (/ctcore)#" .. textColor0 .. ":l")
-			else
-				helpAddObject(-10,   14, "font#tl:30:%y#s:0:%s#r#Core (" .. sNotInstalled .. ")#" .. textColor3 .. ":l")
-			end
-			if (CT_ExpenseHistory) then helpAddObject(-10,   14, "font#tl:30:%y#s:0:%s#r#ExpenseHistory (/cteh)#" .. textColor0 .. ":l") else helpAddObject(-10,   14, "font#tl:30:%y#s:0:%s#r#ExpenseHistory (" .. sNotInstalled .. ")#" .. textColor3 .. ":l") end
-			if (CT_MailMod) then helpAddObject(-10,   14, "font#tl:30:%y#s:0:%s#r#MailMod (/ctmail)#" .. textColor0 .. ":l") else helpAddObject(-10,   14, "font#tl:30:%y#s:0:%s#r#MailMod (" .. sNotInstalled .. ")#" .. textColor3 .. ":l") end
-			if (CT_MapMod) then helpAddObject(-10,   14, "font#tl:30:%y#s:0:%s#r#MapMod (/ctmap)#" .. textColor0 .. ":l") else helpAddObject(-10,   14, "font#tl:30:%y#s:0:%s#r#MapMod (" .. sNotInstalled .. ")#" .. textColor3 .. ":l") end
+			listModule("BuffMod", "ctbuff", CT_BuffMod);
+			listModule("Core", "ctcore", CT_Core);
+			listModule("ExpenseHistory", "cteh", CT_ExpenseHistory);
+			listModule("MailMod", "ctmail", CT_MailMod);
+			listModule("MapMod", "ctmap", CT_MapMod);
 			if (CT_PartyBuffs and CT_UnitFrames) then helpAddObject(-10,   14, "font#tl:30:%y#s:0:%s#r#PartyBuffs and UnitFrames#" .. textColor0 .. ":l")
 			elseif (CT_PartyBuffs) then helpAddObject(-10,   14, "font#tl:30:%y#s:0:%s#r#PartyBuffs (/ctparty)#" .. textColor0 .. ":l")
 			elseif (CT_UnitFrames) then helpAddObject(-10,   14, "font#tl:30:%y#s:0:%s#r#UnitFrames (/ctuf)#" .. textColor0 .. ":l")
 			else helpAddObject(-10,   14, "font#tl:30:%y#s:0:%s#r#PartyBuffs and UnitFrames (" .. sNotInstalled .. ")#" .. textColor3 .. ":l") end
-			if (CT_RaidAssist) then helpAddObject(-10,   14, "font#tl:30:%y#s:0:%s#r#RaidAssist (/ctra)#" .. textColor0 .. ":l") else helpAddObject(-10,   14, "font#tl:30:%y#s:0:%s#r#RaidAssist (" .. sNotInstalled .. ")#" .. textColor3 .. ":l") end
+			listModule("RaidAssist", "ctra", CT_RaidAssist);
 			if (trackerAvailable) then
 				helpAddObject(-10, 14, "font#tl:30:%y#s:0:%s#r#Tracker (/cttrack)#" .. textColor0 .. ":l");
 			end
-			if (CT_Viewport) then helpAddObject(-10,   14, "font#tl:30:%y#s:0:%s#r#Viewport (/ctvp)#" .. textColor0 .. ":l") else helpAddObject(-10,   14, "font#tl:30:%y#s:0:%s#r#Viewport (" .. sNotInstalled .. ")#" .. textColor3 .. ":l") end		
+			listModule("Viewport", "ctvp", CT_Viewport);
 		helpEndFrame();
 	
 		-- Give the Help panel a real content height even when the options

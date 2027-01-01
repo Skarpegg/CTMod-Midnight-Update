@@ -1,5 +1,5 @@
 ## Interface: 110100, 120000, 120100, 120105, 16001
-## Version: 12.2.2
+## Version: 12.3.0
 ## Title: CTMod Midnight - Library
 ## Notes: Required for all CTMod modules
 ## DefaultState: Enabled
@@ -17,6 +17,7 @@ Libs\Ace3\AceSerializer-3.0.lua
 
 CT_Library_Modern.lua
 CT_Library.lua
+CT_Library_TrackerProfiles.lua
 localization.lua
 CT_Library_TitanPlugin.lua
 
