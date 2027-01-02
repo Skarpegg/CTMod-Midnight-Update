@@ -19,6 +19,9 @@
 -----------------------------------------------
 -- Initialization
 local LIBRARY_NAME, lib = ...;
+-- Load-time bridge only; no second library instance or public installer.
+local modern = assert(lib._ctLibraryModern, "CT_Library_Modern.lua must load before CT_Library.lua");
+lib._ctLibraryModern = nil;
 local LIBRARY_VERSION = strmatch(C_AddOns.GetAddOnMetadata(LIBRARY_NAME, "version"), "^([%d.]+)");
 
 -- Create tables for all the PROTECTED contents and PUBLIC interface of CTMod
@@ -35,9 +38,8 @@ _G[LIBRARY_NAME] = libPublic;
 
 -- Private attributes
 local modules = {};		-- Contains two references to each installed module: by number and by name.  See lib:iterateModules() and lib:getModule(name)
-local movables, frame, eventTable;
-local timerRepeatingFuncs, timerFuncs = {}, {};
-local numSlashCmds, localizations, tableList;
+local movables;
+local localizations, tableList;
 local defaultDisplayValues = {}
 local frameCache;
 
@@ -182,7 +184,6 @@ end
 
 local ChatFrame1 = ChatFrame1;
 
-local bit = bit;
 local floor = floor;
 local format = format;
 local gsub = gsub;
@@ -209,10 +210,6 @@ local tremove = tremove;
 local type = type;
 local unpack = unpack;
 
--- MODERNISERAT FOR WOW RETAIL (C_SpellBook)
-local getNumSpellTabs = C_SpellBook and C_SpellBook.GetNumSpellBookTabs;
-local getSpellTabInfo = C_SpellBook and C_SpellBook.GetSpellBookTabInfo;
-local getSpellName = C_SpellBook and C_SpellBook.GetSpellBookItemName;
 
 -- End Local Copies
 -----------------------------------------------
@@ -230,12 +227,7 @@ function lib:update(option, value)
 	-- if self:init() is undefined, then self:update("init", nil) fires after ADDON_LOADED
 end
 
-function lib.frame()
-	-- constructs them module's panel; defaults to an empty window
-	-- once called, replaced with a reference to the actual frame itself
-	local optionsFrameList = self:framesInit()
-	return "frame#all", self:framesGetData(optionsFrameList)
-end
+modern.installDefaultFrame(lib);
 
 -----------------------------------------------
 -- Generic Functions
@@ -266,6 +258,8 @@ end
 function lib:getModule(name)
 	return modules[name]
 end
+
+modern.installTrackerLookup(lib, modules);
 
 -- Clears a table
 local emptyMeta = { };
@@ -325,114 +319,7 @@ function lib:printcolorformat(r, g, b, ...)
 	printText(ChatFrame1, r, g, b, format(...));
 end
 
--- Displays a tooltip, then hides it when the mouse cursor leaves the object
-do
-	local lineHeight = { };
-	local left, right = { }, { };
-	local tooltip = GameTooltip;
-	local validLinkTypes =
-	{
-		["item"] = true,
-		["spell"] = true,
-	}
-	
-	function lib:displayTooltip(obj, text, anchor, offx, offy, owner)
-		if not obj or not tooltip then return; end
-
-		if not (obj.ct_displayTooltip_Hooked) then
-			obj:HookScript("OnLeave", function()
-				tooltip:Hide();
-			for i, height in pairs(lineHeight) do
-				left[i]:SetScale(1);
-				if (right[i]) then right[i]:SetScale(1); end
-			end
-			wipe(lineHeight);
-			end);
-			obj.ct_displayTooltip_Hooked = true
-		end
-
-		owner = (type(owner) == "string" and _G[owner]) or owner or obj;
-		if ( not anchor ) then
-			GameTooltip_SetDefaultAnchor(tooltip, owner);
-		elseif (anchor == "CT_ABOVEBELOW") then
-			if (owner:GetBottom() * owner:GetEffectiveScale() <= (UIParent:GetTop() * UIParent:GetEffectiveScale()) - (owner:GetTop() * owner:GetEffectiveScale())) then
-				tooltip:SetOwner(owner, "ANCHOR_TOP", offx or 0, offy or 0);
-			else
-				tooltip:SetOwner(owner, "ANCHOR_BOTTOM", offx or 0, -(offy or 0));
-			end
-		elseif (anchor == "CT_BESIDE") then
-			if (owner:GetLeft() <= UIParent:GetRight() - owner:GetRight()) then
-				tooltip:SetOwner(owner, "ANCHOR_BOTTOMRIGHT", offx or 0, (offy or 0) + owner:GetHeight());
-			else
-				tooltip:SetOwner(owner, "ANCHOR_BOTTOMLEFT", -(offx or 0), (offy or 0) + owner:GetHeight());
-			end
-		else
-			tooltip:SetOwner(owner, anchor, offx or 0, offy or 0);
-		end
-
-		if (type(text) == "string") then
-			local p1, p2 = strsplit(":", text)
-			if (p1 and p2 and validLinkTypes[p1] and tonumber(p2)) then
-				tooltip:SetHyperlink(text)
-			else
-				tooltip:SetText(text)
-			end
-		elseif (type(text) == "table") then
-			for i, row in ipairs(text) do
-				local splitrow = {strsplit("#", row)}
-				local leftR,leftG,leftB,rightR,rightG,rightB
-				local alpha,wrap,leftText,rightText
-				for j=1, #splitrow do
-					local pieces = {strsplit(":", splitrow[j])}
-					local isAllNums = true
-					for k, piece in ipairs(pieces) do
-						if (not tonumber(piece) or tonumber(piece) < 0 or tonumber(piece) > 1) then
-							isAllNums = false
-						end
-					end						
-					if (not leftR and #pieces >= 3 and isAllNums) then
-						leftR = pieces[1]
-						leftG = pieces[2]
-						leftB = pieces[3]
-						if (pieces[6]) then
-							rightR = pieces[4]
-							rightG = pieces[5]
-							rightB = pieces[6]
-						elseif (pieces[4]) then
-							alpha = pieces[4]
-						end
-					elseif (not wrap and #pieces == 1 and pieces[1] == "w") then
-						wrap = true
-					elseif (not size and #pieces == 2 and pieces[1] == "s") then
-						lineHeight[i] = tonumber(pieces[2])
-					elseif (not leftText) then
-						leftText = splitrow[j]
-					elseif (not rightText) then
-						rightText = splitrow[j]
-					end
-				end
-				if (rightText) then
-					GameTooltip:AddDoubleLine(leftText, rightText, leftR or 0.9, leftG or 0.9, leftB or 0.9, rightR or 0.9, rightG or 0.9, rightB or 0.9)
-				elseif (leftText) then
-					GameTooltip:AddLine(leftText, leftR or 0.9, leftG or 0.9, leftB or 0.9, alpha, wrap)
-				end
-			end
-		end
-
-		tooltip:Show();
-		
-		for i, height in pairs(lineHeight) do
-			left[i] = left[i] or _G["GameTooltipTextLeft" .. i]
-			right[i] = right[i] or _G["GameTooltipTextRight" .. i]
-			tooltip:SetHeight(tooltip:GetHeight() + (height - 1) * left[i]:GetHeight());
-			left[i]:SetScale(height);
-			if (right[i] and right[i]:IsVisible()) then
-				right[i]:SetScale(height);
-				right[i]:SetPoint("RIGHT", left[i], "LEFT", select(4, right[i]:GetPoint(1))/height, 0)
-			end
-		end
-	end
-end
+modern.installTooltip(lib);
 
 function lib:displayPredefinedTooltip(obj, text, ...)
 	self:displayTooltip(obj, L["CT_Library/Tooltip/" .. text], ...);
@@ -471,71 +358,7 @@ function lib:unblockOverflowText(fontString)
 	end
 end
 
-if (not numSlashCmds) then
-	numSlashCmds = 0;
-	local cmd = true;
-	while (cmd) do
-		local count = numSlashCmds + 1;
-		cmd = _G["SLASH_CT_SLASHCMD" .. count .. "1"];
-		if (not cmd) then
-			break;
-		end
-		numSlashCmds = count;
-	end
-end
-
-function lib:setSlashCmd(func, ...)
-	numSlashCmds = numSlashCmds + 1;
-	local id = "CT_SLASHCMD" .. numSlashCmds;
-	SlashCmdList[id] = func;
-	for i = 1, select('#', ...), 1 do
-		_G["SLASH_" .. id .. i] = select(i, ...);
-	end
-end
-
-function lib:updateSlashCmd(func, ...)
-	local found;
-	local count = 1;
-	local id = "CT_SLASHCMD" .. count;
-	local oldFunc = SlashCmdList[id];
-	while (oldFunc) do
-		local i = 1;
-		local cmd = _G["SLASH_" .. id .. i];
-		while (cmd) do
-			for k = 1, select('#', ...), 1 do
-				if (cmd == select(i, ...)) then
-					found = true;
-					break;
-				end
-			end
-			if (found) then
-				break;
-			end
-			i = i + 1;
-			cmd = _G["SLASH_" .. id .. i];
-		end
-		if (found) then
-			local i = 1;
-			local cmd = _G["SLASH_" .. id .. i];
-			while (cmd) do
-				_G["SLASH_" .. id .. i] = nil;
-				i = i + 1;
-				cmd = _G["SLASH_" .. id .. i];
-			end
-			local save = numSlashCmds;
-			numSlashCmds = count - 1;
-			self:setSlashCmd(func, ...);
-			numSlashCmds = save;
-			break;
-		end
-		count = count + 1;
-		id = "CT_SLASHCMD" .. count;
-		oldFunc = SlashCmdList[id];
-	end
-	if (not found) then
-		self:setSlashCmd(func, ...);
-	end
-end
+modern.installSlashCommands(lib);
 
 local num_locales = 3;
 function lib:setText(key, ...)
@@ -588,9 +411,7 @@ function lib:getText(key)
 	end
 end
 
-if (not tableList) then
-	tableList = { };
-end
+tableList = { };
 setmetatable(tableList, { __mode = 'v' });
 
 function lib:getTable()
@@ -677,110 +498,9 @@ end
 -----------------------------------------------
 -- Actions requiring frames
 
-if ( not frame ) then
-	frame = CreateFrame("Frame");
-end
+local eventHandler = modern.installEvents(lib);
 
-function lib:regEvent(event, func)
-	event = strupper(event);
-	-- Skip events that don't exist in this client version (e.g. renamed/removed in WoW Midnight),
-	-- so one unknown event can't abort a module's init with "attempting to register unknown event".
-	if (C_EventUtils and C_EventUtils.IsEventValid and not C_EventUtils.IsEventValid(event)) then
-		return;
-	end
-	if (not pcall(frame.RegisterEvent, frame, event)) then
-		return;
-	end
-
-	if ( not eventTable ) then
-		eventTable = { };
-	end
-
-	local oldFunc = eventTable[event];
-	if ( not oldFunc ) then
-		eventTable[event] = func;
-	elseif ( type(oldFunc) == "table" ) then
-		tinsert(oldFunc, func);
-	else
-		eventTable[event] = { oldFunc, func };
-	end
-end
-
-function lib:unregEvent(event, func)
-	if ( not eventTable ) then
-		return;
-	end
-
-	event = strupper(event);
-	local eventFuncs = eventTable[event];
-	if ( not eventFuncs ) then
-		return;
-	end
-
-	if ( type(eventFuncs) == "table" ) then
-		for key, value in ipairs(eventFuncs) do
-			if ( value == func ) then
-				tremove(eventFuncs, key);
-				break;
-			end
-		end
-		if ( #eventFuncs == 0 ) then
-			frame:UnregisterEvent(event);
-		end
-	else
-		eventTable[event] = nil;
-		frame:UnregisterEvent(event);
-	end
-end
-
-local function eventHandler(self, event, ...)
-	local eventFuncs = eventTable[event];
-	if ( type(eventFuncs) == "table" ) then
-		for key, value in ipairs(eventFuncs) do
-			value(event, ...);
-		end
-	elseif ( eventFuncs ) then
-		eventFuncs(event, ...);
-	end
-end
-
-frame:SetScript("OnEvent", eventHandler);
-
-function lib:schedule(time, func, repeatFunc)
-	if ( not time or not func or ( type(func) ~= "function" and not repeatFunc ) ) then
-		return;
-	end
-
-	if ( repeatFunc ) then
-		if (timerRepeatingFuncs[repeatFunc]) then
-			timerRepeatingFuncs[repeatFunc]:Cancel();
-		end
-		timerRepeatingFuncs[repeatFunc] = C_Timer.NewTicker(time, repeatFunc);
-	else
-		if (timerFuncs[func]) then
-			timerFuncs[func]:Cancel();
-		end
-		timerFuncs[func] = C_Timer.NewTimer(time, func);
-	end
-end
-
-function lib:unschedule(func, isRepeat)
-	if ( not func ) then
-		return;
-	end
-
-	if ( isRepeat ) then
-		if ( timerRepeatingFuncs[func] ) then
-			timerRepeatingFuncs[func]:Cancel();
-			timerRepeatingFuncs[func] = nil;
-		end
-	else
-		if ( timerFuncs[func] ) then
-			timerFuncs[func]:Cancel();
-			timerFuncs[func] = nil;
-		end
-	end
-end
+modern.installTimers(lib);
 
 do
 	local inEncounter = nil
@@ -796,27 +516,7 @@ do
 	end
 end
 
-local queueDuringCombat = {}
-local errorFreeAfterCombat = true
-
-function lib:afterCombat(func, ...)
-	if InCombatLockdown() then
-		tinsert(queueDuringCombat, {func, ...})
-	else
-		func(...)
-	end
-end
-
-lib:regEvent("PLAYER_REGEN_ENABLED", function()
-	for __, funcAndArgs in ipairs(queueDuringCombat) do
-		local retOK, msg = pcall(unpack(funcAndArgs))
-		if not retOK and msg and errorFreeAfterCombat then
-			print("CTMod caught an error when combat ended.")
-			print(msg)
-			errorFreeAfterCombat = false
-		end
-	end
-end)
+modern.installCombatQueue(lib);
 
 -----------------------------------------------
 -- Module Handling
@@ -917,22 +617,7 @@ do
 
 	CT_SKIP_UPDATE_FUNC = false
 
-	function lib:setOption(option, value, callUpdate)
-		if type(option) == "function" then
-			option = option()
-		end
-		if option and self.options then
-			self.charOptions[option] = value;
-			if (callUpdate ~= false) then
-				self:update(option, value)
-				if (self.setOptionCallbacks and self.setOptionCallbacks[option]) then
-					for __, func in ipairs(self.setOptionCallbacks[option]) do
-						func(value)
-					end
-				end
-			end
-		end
-	end
+	modern.installSetOption(lib);
 
 	function lib:getOption(option)
 		if type(option) == "function" then
@@ -973,7 +658,7 @@ do
 		button1 = ACCEPT,
 		button2 = CANCEL,
 		OnAccept = function()
-			optionsToReset["CHAR-Unknown- Interim Backup"] = optionsToReset[getCharKey()]
+			modern.saveSettingsBackup(optionsToReset, getCharKey(), optionsToReset[getCharKey()])
 			optionsToReset[getCharKey()] = {}
 			C_UI.Reload()
 		end,
@@ -1141,19 +826,7 @@ end
 -----------------------------------------------
 -- Secure Hooks	
 
-function lib:hookWhenFirstLoaded(frame, trigger, func)
-	if (_G[frame]) then
-		func(self, _G[frame])
-		return true;
-	elseif (type("trigger") == "string" and _G[trigger]) then
-		hooksecurefunc(trigger, function()
-			func(self, _G[frame])
-			func = nop
-		end)
-		return true;
-	end
-	return false;
-end
+modern.installFirstLoadHook(lib);
 
 -----------------------------------------------
 -- Frame Misc
@@ -1337,6 +1010,8 @@ function lib:deserializeTable(text)
 end
 
 -----------------------------------------------
+modern.installProfileSharing(lib);
+-----------------------------------------------
 -- Frame Creation
 
 	local numberSeparator = "#";
@@ -1346,7 +1021,6 @@ end
 
 	local numberMatch = "^(.-)"..numberSeparator.."(.*)$";
 	local colonMatch = "^(.-)"..colonSeparator.."(.*)$";
-	local commaMatch = "^(.-)"..commaSeparator.."(.*)$";
 	local pipeMatch = "^(.-)"..pipeSeparator.."(.*)$";
 
 	local function splitNext(re, body)
@@ -1363,7 +1037,7 @@ local function splitString(str, match)
 	return str;
 end
 
-if (not frameCache) then frameCache = { }; end
+frameCache = { };
 
 local points = {
 	tl = "TOPLEFT", tr = "TOPRIGHT", bl = "BOTTOMLEFT", br = "BOTTOMRIGHT",
@@ -1721,13 +1395,7 @@ local function updateSliderText(slider, value)
 	slider.title:SetText(gsub(slider.titleText, "<value>", floor( ( value or slider:GetValue() )*100+0.5)/100));
 end
 
-local function updateSliderValue(self, value)
-	local valueStep = self:GetValueStep()
-	value = floor(value / valueStep  + 0.5) * valueStep
-	updateSliderText(self, value);
-	local option = self.option;
-	if ( option ) then self.object:setOption(option, value); end
-end
+local updateSliderValue = modern.createSliderUpdate(updateSliderText);
 
 objectHandlers.slider = function(self, parent, name, virtual, option, text, values)
 	local slider = CreateFrame("Slider", name, parent, virtual or "OptionsSliderTemplate");
@@ -1746,54 +1414,7 @@ objectHandlers.slider = function(self, parent, name, virtual, option, text, valu
 end
 
 -- MODERNIZED COLOR PICKER FOR DRAGONFLIGHT/THE WAR WITHIN
-local function colorSwatchCancel()
-	local self = ColorPickerFrame.object;
-	if not self then return end
-	local r, g, b = self.r or 1, self.g or 1, self.b or 1;
-	local a = self.opacity or 1;
-	local object, option = self.object, self.option;
-	if (type(option) == "function") then option = option(); end
-	local colors = object:getDisplayValue(option);
-	if (colors) then colors[1], colors[2], colors[3] = r, g, b; colors[4] = a; end
-	object:setOption(option, colors);
-	if self.normalTexture then self.normalTexture:SetVertexColor(r, g, b); end
-end
-
-local function colorSwatchColor(customR, customG, customB)
-	local self = ColorPickerFrame.object;
-	if not self then return end
-	local r, g, b = ColorPickerFrame:GetColorRGB();
-	if customR then r, g, b = customR, customG, customB end
-	local object, option = self.object, self.option;
-	if (type(option) == "function") then option = option(); end
-	local colors = object:getDisplayValue(option);
-	if (colors) then colors[1], colors[2], colors[3] = r, g, b; else colors = {r, g, b, 1} end
-	object:setOption(option, colors);
-	if self.normalTexture then self.normalTexture:SetVertexColor(r, g, b); end
-end
-
-local function colorSwatchOpacity(customA)
-	local self = ColorPickerFrame.object;
-	if not self then return end
-	-- OpacitySliderFrame was removed in modern WoW. Prefer the passed alpha; otherwise read it from
-	-- ColorPickerFrame directly (modern), falling back to OpacitySliderFrame only where it still exists
-	-- (Classic), else fully opaque.
-	local a = customA;
-	if (a == nil) then
-		if (ColorPickerFrame.GetColorAlpha) then
-			a = ColorPickerFrame:GetColorAlpha();
-		elseif (OpacitySliderFrame) then
-			a = OpacitySliderFrame:GetValue();
-		else
-			a = 1;
-		end
-	end
-	local object, option = self.object, self.option;
-	if (type(option) == "function") then option = option(); end
-	local colors = object:getDisplayValue(option) or {self.r, self.g, self.b};
-	colors[4] = a;
-	object:setOption(option, colors);
-end
+local colorSwatchCancel, colorSwatchColor, colorSwatchOpacity = modern.createColorCallbacks();
 
 local function colorSwatchShow(self)
 	local r, g, b, a;
@@ -2043,478 +1664,14 @@ end
 -----------------------------------------------
 -- Control Panel
 
-local controlPanelFrame; local selectedModule; local previousModule; local minWidth, minHeight, maxWidth, maxHeight = 300, 30, 680, 495; local resizeMaxWidth, resizeMaxHeight = 1100, 900;
-
-local function applyControlPanelLayout(frame)
-	if ( not frame ) then return end
-	local width = frame:GetWidth() or maxWidth; local height = frame:GetHeight() or maxHeight; local listing = frame.listing; local options = frame.options;
-	if ( listing ) then listing:ClearAllPoints(); listing:SetPoint("TOPLEFT", frame, "TOPLEFT", 15, -30); listing:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", 15, 15); listing:SetWidth(300); end
-	if ( options ) then
-		options:ClearAllPoints(); options:SetPoint("TOPLEFT", frame, "TOPLEFT", 320, -30); options:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -15, 15);
-		if ( options.scrollchild ) then options.scrollchild:SetWidth(max(300, width - 360)); options.scrollchild:SetHeight(max(450, height - 45)); end
-		if ( options.scroll ) then options.scroll:ClearAllPoints(); options.scroll:SetPoint("TOPLEFT", options, 0, 4); options.scroll:SetPoint("BOTTOMRIGHT", options, -26, -10); options.scroll:UpdateScrollChildRect(); end
-	end
-	-- Keep the grip clear of the options scrollbar. UIPanelScrollFrameTemplate
-	-- puts its down button at the bottom of the bar, which lands roughly 23 to
-	-- 41 points in from the panel's right edge; a grip anchored further in than
-	-- that covers the button and swallows the click.
-	if ( frame.ctResizeGrip ) then frame.ctResizeGrip:ClearAllPoints(); frame.ctResizeGrip:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -3, 3); end
-	frame.width = width; frame.height = height;
-end
-
-local function installControlPanelResizer(frame)
-	if ( not frame or frame.ctResizableInstalled ) then return end
-	frame.ctResizableInstalled = true; frame:SetResizable(true);
-	if frame.SetResizeBounds then frame:SetResizeBounds(maxWidth, maxHeight, resizeMaxWidth, resizeMaxHeight); elseif frame.SetMinResize and frame.SetMaxResize then frame:SetMinResize(maxWidth, maxHeight); frame:SetMaxResize(resizeMaxWidth, resizeMaxHeight); end
-	local grip = CreateFrame("Button", nil, frame); grip:SetSize(16, 16); grip:SetNormalTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Up"); grip:SetHighlightTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Highlight"); grip:SetPushedTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Down");
-	grip:SetScript("OnMouseDown", function() frame:StartSizing("BOTTOMRIGHT"); end); grip:SetScript("OnMouseUp", function() frame:StopMovingOrSizing(); applyControlPanelLayout(frame); end);
-	-- Zero hit insets: negative values EXPAND the clickable area, and the old
-	-- -8 on every side pushed it back over the scrollbar that the smaller grip
-	-- and its corner anchor now avoid.
-	grip:EnableMouse(true); grip:SetFrameStrata("DIALOG"); grip:SetFrameLevel(frame:GetFrameLevel() + 20); grip:SetHitRectInsets(0, 0, 0, 0);
-	grip:SetScript("OnEnter", function(self) GameTooltip:SetOwner(self, "ANCHOR_LEFT"); GameTooltip:SetText("Resize", 1, 0.82, 0, 1, true); GameTooltip:AddLine("Drag to resize the CT control panel.", 1, 1, 1, true); GameTooltip:Show(); end);
-	grip:SetScript("OnLeave", function() GameTooltip:Hide(); end); frame.ctResizeGrip = grip;
-	frame:HookScript("OnSizeChanged", function(self) applyControlPanelLayout(self); end); applyControlPanelLayout(frame);
-end
-
-local function resizer(self, elapsed)
-	if (self.height > minHeight and self.isMinimized) then local newHeight = max(self.height + (minHeight-maxHeight)/0.4*elapsed, minHeight); self:SetHeight(newHeight); self.height = newHeight;
-	elseif (self.height < maxHeight and not self.isMinimized) then local newHeight = min(self.height + (maxHeight-minHeight)/0.4*elapsed, maxHeight); self:SetHeight(newHeight); self.height = newHeight;		
-	elseif (self.options and self.options:IsShown() and self.width < maxWidth) then local newWidth = min(self.width + (maxWidth-minWidth)/0.4*elapsed, maxWidth); self:SetWidth(newWidth); self.width = newWidth;
-	elseif (self.options and self.options:IsShown() and self.alpha < 1 and not self.isMinimized) then local newAlpha = min(self.alpha + 5 * elapsed, 1); self.options:SetAlpha(newAlpha); self.alpha = newAlpha;
-	else self:SetScript("OnUpdate", nil); end
-end
-
-local function selectControlPanelModule(self)
-	local parent = self.parent; local newModule = self:GetID()-700; PlaySound(1115); local module = modules[newModule]; local optionsFrame = module.frame; local isExternal = module.external;
-	if ( not module or not optionsFrame ) then return end
-	if ( not isExternal ) then
-		self.bullet:SetVertexColor(1, 0, 0); local obj, module; local num = 700;
-		for key, value in ipairs(modules) do if ( value.frame ) then num = num + 1; obj = parent[tostring(num)]; if ( obj ~= self ) then if ( value.external ) then obj.bullet:SetVertexColor(1, 0.41, 0) else obj.bullet:SetVertexColor(1, 0.82, 0) end end end end
-	end
-	local frameType = type(optionsFrame); local options = controlPanelFrame.options;
-	if ( frameType == "function" ) then
-		if ( not isExternal ) then optionsFrame = module:getFrame(optionsFrame, options.scrollchild); options.scroll:UpdateScrollChildRect(); module.frame = optionsFrame; if ( selectedModule ) then optionsFrame:Hide(); end else optionsFrame = module:getFrame(optionsFrame, UIParent); module.frame = optionsFrame; end
-	elseif ( frameType == "string" ) then optionsFrame = _G[optionsFrame]; end
-	parent = parent.parent; local title = module.displayName or module.name;
-	if ( not selectedModule ) then
-		if ( not isExternal ) then parent.width = 300; parent.alpha = 0; parent:SetScript("OnUpdate", resizer); local options = parent.options; options:SetAlpha(0); options:Show(); options.title:SetText(title); end
-	elseif ( not isExternal ) then parent.options.title:SetText(title); local frame = parent.selectedModuleFrame; if ( frame ) then frame:Hide(); end end
-	optionsFrame:Show();
-	if ( not isExternal ) then
-		parent.selectedModuleFrame = optionsFrame; options.scroll:UpdateScrollChildRect(); selectedModule = newModule;
-		if (previousModule ~= selectedModule) then local scrollbar = _G[options.scroll:GetName().."ScrollBar"]; scrollbar:SetValue(0); previousModule = selectedModule; end
-	else optionsFrame:Raise(); controlPanelFrame:Hide(); end
-end
-
-local function controlPanelSkeleton()
-	local modListButtonTemplate = {
-		"font#i:text#v:ChatFontNormal#l:16:0", "font#i:version#l:r:-57:0##0.65:0.65:0.65", "texture#i:bullet#l:2:-1#s:7:7#1:1:1",
-		["onload"] = function(self) self.bullet:SetVertexColor(1, 0.82, 0); self:SetFontString(self.text); end,
-		["onenter"] = function(self) local hover = self.parent.hover; hover:ClearAllPoints(); hover:SetPoint("RIGHT", self); hover:Show(); end,
-		["onleave"] = function(self) self.parent.hover:Hide(); end, ["onclick"] = selectControlPanelModule,
-	};
-	return "frame#st:DIALOG#n:CTCONTROLPANEL#clamped#movable#t:mid:0:400#s:300:495", {
-		"backdrop#tooltip#0:0:0:0.80",
-		["onshow"] = function(self)
-			local module, obj; local selectedModuleFrame = self.selectedModuleFrame; selectedModule = nil; self:SetWidth(300); self.options:Hide(); self.selectedModuleFrame = nil; local listing = self.listing; local num = 700; local version;
-			for i = 1, #modules, 1 do
-				module = modules[i];
-				if ( module.frame ) then
-					num = num + 1; version = module.version; obj = listing[tostring(num)]; obj:SetID(num); obj:Show(); obj:SetText(module.displayName or module.name);
-					if ( version and version ~= "" ) then obj.version:SetText("|c007F7F7Fv|r"..module.version); end
-					if ( module.external ) then obj.bullet:SetVertexColor(1, 0.41, 0) else obj.bullet:SetVertexColor(1, 0.82, 0) end
-					if ( num == 15 ) then break end
-				end
-			end
-			for i = num + 1, 715, 1 do listing[tostring(i)]:Hide(); end; PlaySound(1115); eventHandler(lib, "CONTROL_PANEL_VISIBILITY", true);
-		end,
-		["onhide"] = function(self) PlaySound(1115); local selectedModuleFrame = self.selectedModuleFrame; if ( selectedModuleFrame ) then selectedModuleFrame:Hide(); end; eventHandler(lib, "CONTROL_PANEL_VISIBILITY"); end,
-		["button#tl:4:-5#br:tr:-4:-25"] = {
-			"font#tl#br:bl:296:0#CTMod Midnight Port", "texture#i:bg#all#1:1:1:0.25#BACKGROUND",
-			["button#tr:3:6#s:32:32#"] = {
-				["onload"] = function(button) button:SetNormalTexture("Interface\\Buttons\\UI-Panel-MinimizeButton-Up"); button:SetDisabledTexture("Interface\\Buttons\\UI-Panel-MinimizeButton-Up"); button:SetPushedTexture("Interface\\Buttons\\UI-Panel-MinimizeButton-Down"); button:SetHighlightTexture("Interface\\Buttons\\UI-Panel-MinimizeButton-Highlight"); end,
-				["onclick"] = function() PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON); CTCONTROLPANEL:Hide(); end,
-			},
-			["button#tr:-18:6#s:32:32#n:CTControlPanelMinimizeButton"] = {
-				["onload"] = function(button) button:SetNormalTexture("Interface\\Buttons\\UI-Panel-SmallerButton-Up"); button:SetDisabledTexture("Interface\\Buttons\\UI-Panel-SmallerButton-Up"); button:SetPushedTexture("Interface\\Buttons\\UI-Panel-SmallerButton-Down"); button:SetHighlightTexture("Interface\\Buttons\\UI-Panel-MinimizeButton-Highlight"); end,
-				["onclick"] = function(button) PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON); lib:toggleMinimizeControlPanel(); end,
-			},
-			["onenter"] = function(self) lib:displayPredefinedTooltip(self, "DRAG"); self.bg:SetVertexColor(1, 0.9, 0.5); end, ["onleave"] = function(self) self.bg:SetVertexColor(1, 1, 1); end,
-			["onmousedown"] = function(self, button) if ( button == "LeftButton" ) then self.parent:StartMoving(); end end,
-			["onmouseup"] = function(self, button) if ( button == "LeftButton" ) then self.parent:StopMovingOrSizing() elseif ( button == "RightButton" ) then local parent = self.parent; parent:ClearAllPoints(); parent:SetPoint("CENTER", UIParent); end end,
-		},
-		["frame#s:300:0#tl:15:-30#b:0:15#i:listing"] = {
-			"font#tl:-5:0#s:285:64#" .. L["CT_Library/Introduction"] .. "#t", "texture#tl:0:-64#br:tr:-25:-65#1:1:1", "font#tl:-3:-69#v:GameFontNormalLarge#" .. L["CT_Library/ModListing"], "texture#i:hover#l:5:0#s:290:25#hidden#1:1:1:0.125", "texture#i:select#l:5:0#s:290:25#hidden#1:1:1:0.25",
-			["button#i:703#hidden#s:263:25#tl:17:-85"] = modListButtonTemplate, ["button#i:704#hidden#s:263:25#tl:17:-110"] = modListButtonTemplate, ["button#i:705#hidden#s:263:25#tl:17:-135"] = modListButtonTemplate, ["button#i:706#hidden#s:263:25#tl:17:-160"] = modListButtonTemplate, ["button#i:707#hidden#s:263:25#tl:17:-185"] = modListButtonTemplate, ["button#i:708#hidden#s:263:25#tl:17:-210"] = modListButtonTemplate, ["button#i:709#hidden#s:263:25#tl:17:-235"] = modListButtonTemplate, ["button#i:710#hidden#s:263:25#tl:17:-260"] = modListButtonTemplate, ["button#i:711#hidden#s:263:25#tl:17:-285"] = modListButtonTemplate, ["button#i:712#hidden#s:263:25#tl:17:-310"] = modListButtonTemplate, ["button#i:713#hidden#s:263:25#tl:17:-335"] = modListButtonTemplate, ["button#i:714#hidden#s:263:25#tl:17:-360"] = modListButtonTemplate, ["button#i:715#hidden#s:263:25#tl:17:-385"] = modListButtonTemplate, ["button#i:701#hidden#s:263:25#tl:17:-410"] = modListButtonTemplate, ["button#i:702#hidden#s:263:25#tl:17:-435"] = modListButtonTemplate,
-		},
-		["frame#s:315:0#tr:-15:-30#b:t:15:-480#i:options#hidden"] = {
-			["onload"] = function(self)
-				local child = CreateFrame("Frame", nil, self); child:SetPoint("TOPLEFT", self); child:SetWidth(300); child:SetHeight(450); self.scrollchild = child;
-				local scroll = CreateFrame("ScrollFrame", "CT_LibraryOptionsScrollFrame", self, "UIPanelScrollFrameTemplate"); scroll:SetPoint("TOPLEFT", self, 0, 4); scroll:SetPoint("BOTTOMRIGHT", self, -12, -10); scroll:SetScrollChild(child); self.scroll = scroll;
-				local tex = scroll:CreateTexture(scroll:GetName() .. "Track", "BACKGROUND"); tex:SetColorTexture(0, 0, 0, 0.3); tex:ClearAllPoints(); tex:SetPoint("TOPLEFT", _G[scroll:GetName().."ScrollBar"], -1, 17); tex:SetPoint("BOTTOMRIGHT", _G[scroll:GetName().."ScrollBar"], 0, -17);
-			end,
-			"texture#tl:-5:0#br:bl:-4:0#1:1:1", "font#t:0:20#i:title",
-		},
-	};
-end
-
-local function maximizeControlPanel()
-	controlPanelFrame.isMinimized = nil; controlPanelFrame:SetScript("OnUpdate", resizer);
-	CTControlPanelMinimizeButton:SetNormalTexture("Interface\\Buttons\\UI-Panel-SmallerButton-Up"); CTControlPanelMinimizeButton:SetDisabledTexture("Interface\\Buttons\\UI-Panel-SmallerButton-Up"); CTControlPanelMinimizeButton:SetPushedTexture("Interface\\Buttons\\UI-Panel-SmallerButton-Down");
-	if CT_LibraryOptionsScrollFrameScrollBar then CT_LibraryOptionsScrollFrameScrollBar:Show(); end; CTCONTROLPANEL.listing:Show(); CT_LibraryOptionsScrollFrame:SetScale(1); CT_LibraryOptionsScrollFrame:SetAlpha(1);
-end
-
-local function minimizeControlPanel()
-	controlPanelFrame.isMinimized = true; controlPanelFrame:SetScript("OnUpdate", resizer); controlPanelFrame:SetClipsChildren(true);
-	CTControlPanelMinimizeButton:SetNormalTexture("Interface\\Buttons\\UI-Panel-BiggerButton-Up"); CTControlPanelMinimizeButton:SetDisabledTexture("Interface\\Buttons\\UI-Panel-BiggerButton-Up"); CTControlPanelMinimizeButton:SetPushedTexture("Interface\\Buttons\\UI-Panel-BiggerButton-Down");
-	if CT_LibraryOptionsScrollFrameScrollBar then CT_LibraryOptionsScrollFrameScrollBar:Hide(); end; CTCONTROLPANEL.listing:Hide(); CT_LibraryOptionsScrollFrame:SetScale(0.00001); CT_LibraryOptionsScrollFrame:SetAlpha(0);
-end
-
-local function displayControlPanel()
-	if ( not controlPanelFrame ) then controlPanelFrame = lib:getFrame(controlPanelSkeleton); tinsert(UISpecialFrames, controlPanelFrame:GetName()); controlPanelFrame.height = maxHeight; controlPanelFrame.width = minWidth; controlPanelFrame.alpha = 0; installControlPanelResizer(controlPanelFrame); else installControlPanelResizer(controlPanelFrame); end
-	maximizeControlPanel(); applyControlPanelLayout(controlPanelFrame); controlPanelFrame:Show();
-end
-
-function libPublic:showControlPanel(show)
-	if ( show == "toggle" ) then if ( controlPanelFrame and controlPanelFrame:IsVisible() ) then show = false end end
-	if ( show ~= false ) then displayControlPanel() elseif ( controlPanelFrame) then controlPanelFrame:Hide() end
-end
-
-function CTMod_OnAddonCompartmentClick(__, button)
-	if button == "RightButton" and AddonCompartmentFrame and UIDropDownMenu_Initialize and ToggleDropDownMenu then
-		if not CT_AddonCompartmentDropdown then
-			CreateFrame("Frame", "CT_AddonCompartmentDropdown", AddonCompartmentFrame, "UIDropDownMenuTemplate")
-			UIDropDownMenu_Initialize(CT_AddonCompartmentDropdown, function()
-				if (UIDROPDOWNMENU_MENU_LEVEL == 1) then
-					for i, mod in lib:iterateModules() do
-						if (i>2) then
-							local info = {}; info.text = mod.name; info.notCheckable = 1;
-							if (mod.externalDropDown_Initialize) then info.hasArrow = 1; info.value = mod.name else info.func = mod.customOpenFunction or function() mod:showModuleOptions() end end
-							UIDropDownMenu_AddButton(info)
-						end
-					end
-				elseif (_G[UIDROPDOWNMENU_MENU_VALUE] and _G[UIDROPDOWNMENU_MENU_VALUE].externalDropDown_Initialize) then _G[UIDROPDOWNMENU_MENU_VALUE]:externalDropDown_Initialize(UIDROPDOWNMENU_MENU_LEVEL) end
-			end, "MENU")
-		end
-		ToggleDropDownMenu(1, nil, CT_AddonCompartmentDropdown, AddonCompartmentFrame, -300, 0)
-	else lib:showControlPanel("toggle") end
-end
-
-function CTMod_OnAddonCompartmentEnter(__, frame) GameTooltip:SetOwner(frame,"ANCHOR_LEFT"); GameTooltip:AddDoubleLine("CTMod", lib:getLibVersion()); GameTooltip:AddLine("Left-click: full options", .8, .8, .8); GameTooltip:AddLine("Right-click: quick menu", .8, .8, .8); GameTooltip:Show(); end
-function CTMod_OnAddonCompartmentLeave() GameTooltip:Hide() end
-
-function libPublic:toggleMinimizeControlPanel()
-	if (controlPanelFrame) then if (controlPanelFrame.isMinimized) then maximizeControlPanel() else minimizeControlPanel() end end
-end
-
-function libPublic:showModuleOptions(useCustomFunction)
-	self:showControlPanel(true); if (not lib:IsControlPanelShown()) then return end
-	local listing = CTCONTROLPANEL.listing; local button; local num = 700;
-	if (useCustomFunction and self.customOpenFunction) then self:showControlPanel(false); self:customOpenFunction() else
-		for i, v in ipairs(modules) do if (v.frame) then num = num + 1; if (self == v) then button = listing[tostring(num)]; break end end end
-		if (button) then button:Click() end
-	end
-end
-
-function libPublic:IsControlPanelShown() return controlPanelFrame and controlPanelFrame:IsVisible() end
-function lib:isModuleOptionTabSelected() return controlPanelFrame and controlPanelFrame:IsVisible() and modules[selectedModule] == self end
-function lib:getControlPanelSelectedModule() return modules[selectedModule] end
-
-lib:updateSlashCmd(displayControlPanel, "/ct", "/ctmod");
+modern.installControlPanel(lib, libPublic, modules, L, eventHandler);
 
 -----------------------------------------------
 -- Settings Import (1)
 
-local module = { }
-module.name = "Settings Import"; module.version = ""; registerPseudoModule(module, 1)
-module:regEvent("PLAYER_LOGIN", function() module.displayName = "|cFFFFFFCC" .. L["CT_Library/SettingsImport/Heading"]; end)
-
-local optionsFrame, addonsFrame, checkAllButton, fromChar, clipboardPanel
-local importDropdownEntry, importFlaggedCharacters, importRealm, importSetPlayer, importRealm2, importPlayerCount
-
-local function populateAddonsList(char)
-	local num = 0
-	for key, value in ipairs(modules) do
-		if ( value ~= module ) then
-			local options = value.options; if ( options and options[char] and next(options[char]) ~= nil) then num = num + 1; local obj = addonsFrame[tostring(num)]; obj:Show(); obj:SetChecked(false); obj.text:SetText(value.name) end
-		end
-	end
-	local numAddons = num; num = num + 1; local obj = optionsFrame.actions; obj:ClearAllPoints(); obj:SetPoint("TOPLEFT", optionsFrame, "TOPLEFT", 0, -180 + (-20 * num)); obj:SetWidth(300); obj:SetHeight(150); obj:Show()
-	while ( true ) do obj = addonsFrame[tostring(num)]; if ( not obj ) then break end; obj:Hide(); num = num + 1; end
-	fromChar = char; addonsFrame:Show(); local actions = optionsFrame.actions; module:setOption("canImport", nil); module:setOption("canDelete", nil); module:setOption("canExport", nil); actions.confirmImport:SetChecked(false); actions.confirmDelete:SetChecked(false); actions.confirmExport:SetChecked(false);
-	if (char == module.getCharKey()) then actions.confirmImport:Hide(); actions.importNote:Hide(); actions.importButton:Hide(); actions.confirmExport:Show(); actions.exportNote:Show(); actions.exportButton:Show(); actions.deleteNote:SetText(L["CT_Library/SettingsImport/Actions/DeleteSelfNote"]) else
-		actions.confirmImport:Show(); actions.importNote:Show(); actions.importButton:Show(); actions.confirmExport:Hide(); actions.exportNote:Hide(); actions.exportButton:Hide(); actions.deleteNote:SetText(L["CT_Library/SettingsImport/Actions/DeleteOtherNote"])
-	end
-	checkAllButton:SetChecked(false); return numAddons;
-end
-
-local function populateCharDropdownInit()
-	local players = {}; local name, realm, options;
-	if ( not importDropdownEntry ) then importDropdownEntry = { }; importFlaggedCharacters = { } else lib:clearTable(importDropdownEntry); lib:clearTable(importFlaggedCharacters); end
-	for key, value in ipairs(modules) do options = value.options; if ( options ) then for k, v in pairs(options) do if ( not importFlaggedCharacters[k] ) then name, realm = k:match("^CHAR%-([^-]+)%-(.+)$"); if ( name and realm and realm == importRealm ) then importFlaggedCharacters[k] = true; tinsert(players, k); end end end end end
-	sort(players); importPlayerCount = 0;
-	for key, value in ipairs(players) do
-		name, realm = value:match("^CHAR%-([^-]+)%-(.+)$");
-		if ( name and realm ) then
-			if (value == module.getCharKey()) then importDropdownEntry.text = "|cffffff00" .. name else importDropdownEntry.text = name end
-			importDropdownEntry.value = value; importDropdownEntry.checked = nil; importDropdownEntry.func = dropdownClick; if UIDropDownMenu_AddButton then UIDropDownMenu_AddButton(importDropdownEntry); end
-			importPlayerCount = importPlayerCount + 1;
-		end
-	end
-	if (importSetPlayer and importRealm) then local value = players[1]; if CT_LibraryDropdown1 and UIDropDownMenu_SetSelectedValue then UIDropDownMenu_SetSelectedValue(CT_LibraryDropdown1, value); end; populateAddonsList(value); end
-	if (importPlayerCount == 0) then if CT_LibraryDropdown1 then CT_LibraryDropdown1:Hide(); CT_LibraryDropdown1Label:SetText("No characters found."); end else if CT_LibraryDropdown1 then CT_LibraryDropdown1:Show(); CT_LibraryDropdown1Label:SetText("Character:"); end end
-end
-
-local function populateCharDropdown() if UIDropDownMenu_Initialize and CT_LibraryDropdown1 then UIDropDownMenu_Initialize(CT_LibraryDropdown1, populateCharDropdownInit); end end
-
-local function populateServerDropdownInit()
-	local servers = {}; local serversort = {}; local name, realm, options;
-	if ( not importDropdownEntry ) then importDropdownEntry = { }; importFlaggedCharacters = { } else lib:clearTable(importDropdownEntry); lib:clearTable(importFlaggedCharacters); end
-	for key, value in ipairs(modules) do options = value.options; if ( options ) then for k, v in pairs(options) do if ( not importFlaggedCharacters[k] ) then name, realm = k:match("^CHAR%-([^-]+)%-(.+)$"); if ( name ) then importFlaggedCharacters[k] = true; if (not servers[realm]) then servers[realm] = 1 else servers[realm] = servers[realm] + 1 end end end end end end
-	for k, v in pairs(servers) do tinsert(serversort, k); end; sort(serversort);
-	for key, value in ipairs(serversort) do importDropdownEntry.text = value .. " (" .. servers[value] .. ")"; importDropdownEntry.value = value; importDropdownEntry.checked = nil; importDropdownEntry.func = dropdownClick; if UIDropDownMenu_AddButton then UIDropDownMenu_AddButton(importDropdownEntry); end end
-	importPlayerCount = 0;
-	if (not importRealm) then local value = serversort[1]; if (importRealm2) then value = importRealm2; end; if CT_LibraryDropdown0 and UIDropDownMenu_SetSelectedValue then UIDropDownMenu_SetSelectedValue(CT_LibraryDropdown0, value); end; module:update("char", value); end
-	if (#serversort == 0) then if CT_LibraryDropdown0 then CT_LibraryDropdown0:Hide(); CT_LibraryDropdown0Label:SetText("No servers found."); end else if CT_LibraryDropdown0 then CT_LibraryDropdown0:Show(); CT_LibraryDropdown0Label:SetText("Server:"); end end
-end
-
-local function populateServerDropdown() if UIDropDownMenu_Initialize and CT_LibraryDropdown0 then UIDropDownMenu_Initialize(CT_LibraryDropdown0, populateServerDropdownInit); end end
-
-local function hideAddonsList()
-	optionsFrame.actions:Hide(); local num = 1; local obj;
-	while ( true ) do obj = addonsFrame[tostring(num)]; if ( not obj ) then break end; obj:Hide(); num = num + 1; end; addonsFrame:Hide();
-end
-
-local function addonIsChecked(name)
-	local num = 1; local obj;
-	while ( true ) do obj = addonsFrame[tostring(num)]; if ( not obj or not obj:IsVisible() ) then return false end; if ( obj.text:GetText() == name ) then return obj:GetChecked(); end; num = num + 1; end
-end
-
--- Reloading the UI needs a hardware event that originates from a SECURE
--- (Blizzard-owned) frame.  The execution context may be tainted -- that part
--- does not matter -- but the click itself must land on a frame an addon did
--- not create.  The "Import Settings" and "Delete Settings" buttons below are
--- built by CT_Library, so calling C_UI.Reload() straight from their onclick
--- handlers is refused with
---     ADDON_ACTION_BLOCKED  CT_Library  Reload()
--- and the reload silently never happens: no Lua error, just the red
--- "Interface action failed because of an AddOn" line.  Measured on retail
--- 12.1.7 on 2026-12-27, where /run C_UI.Reload() typed into Blizzard's own
--- chat box reloads fine, from code that is tainted far more strongly than
--- ours -- which is what rules taint out as the cause.
---
--- Routing it through a StaticPopup fixes it because StaticPopup1 belongs to
--- Blizzard's FrameXML, so the player's click on it is a secure hardware
--- event.  CT_BuffMod already relies on this, and so do the CT_RESETOPTIONS
--- popups earlier in this file -- which is why profile RESET was never
--- affected, only import and delete.
---
--- The options table is written before the popup is shown, so dismissing it
--- loses nothing: any later /reload still completes the change.  No timeout,
--- so the prompt cannot vanish on its own and strand the player on settings
--- that are saved but not yet applied.
---
--- Reported by raineday (issue #8), who diagnosed this and supplied a fix
--- built around a SecureActionButtonTemplate button; the popup reaches the
--- same secure path without adding a frame of our own.
-StaticPopupDialogs["CT_LIBRARY_RELOADUI"] = {
-	text = "",	-- set by showReloadPrompt(); see below
-	button1 = RELOADUI or ACCEPT,
-	button2 = CANCEL,
-	OnAccept = function() C_UI.Reload(); end,
-	timeout = 0,
-	whileDead = true,
-	hideOnEscape = true,
-};
-
--- localization.lua is listed AFTER this file in every .toc, so at the point
--- the table above is built L is an empty table and L[key] would return the
--- "[Not Found: ...]" placeholder -- and that placeholder would be baked into
--- the popup for the rest of the session.  (This is why the CT_RESETOPTIONS
--- popups earlier in this file hardcode English, and why the options panel
--- gets away with L[...] -- module.frame() does not run until the player
--- opens it.)  Resolve the text when the popup is shown instead.
-local function showReloadPrompt()
-	StaticPopupDialogs["CT_LIBRARY_RELOADUI"].text = L["CT_Library/SettingsImport/Actions/ReloadPrompt"];
-	StaticPopup_Show("CT_LIBRARY_RELOADUI");
-end
-
-local function import()
-	if ( fromChar and not InCombatLockdown() ) then
-		if (not module:getOption("canImport")) then return end; local charKey = module.getCharKey(); local options, success; local fromOptions;
-		for modnum, addon in ipairs(modules) do options = addon.options; if ( options and addon ~= module ) then fromOptions = options[fromChar]; if ( fromOptions and addonIsChecked(addon.name) and module:getOption("canImport") ) then options["CHAR-Unknown- Interim Backup"] = fromChar ~= "CHAR-Unknown- Temporary Backup" and options[charKey] or nil; options[charKey] = {}; lib:copyTable(fromOptions, options[charKey]); success = true; end end end
-		module:setOption("canImport", nil); if ( success ) then showReloadPrompt() else print(L["CT_Library/SettingsImport/NoAddonsSelected"]); end
-	end
-end
-
-local function delete()
-	if ( fromChar and not InCombatLockdown()) then
-		if (not module:getOption("canDelete")) then return end; local options, success; local fromOptions;
-		for modnum, addon in ipairs(modules) do options = addon.options; if ( options and addon ~= module ) then fromOptions = options[fromChar]; if ( fromOptions and addonIsChecked(addon.name) and module:getOption("canDelete") ) then if (fromChar == module.getCharKey()) then options["CHAR-Unknown- Interim Backup"] = fromOptions; end; options[fromChar] = nil; success = true; end end end
-		module:setOption("canDelete", nil);
-		if ( success ) then
-			if (fromChar == module.getCharKey()) then showReloadPrompt() end
-			local count = populateAddonsList(fromChar);
-			if (count == 0) then importRealm = nil; if CT_LibraryDropdown0 and UIDropDownMenu_GetSelectedValue then importRealm2 = UIDropDownMenu_GetSelectedValue(CT_LibraryDropdown0); end; populateServerDropdown(); importRealm2 = nil; if (importPlayerCount == 0) then importRealm = nil; populateServerDropdown(); end end
-		else print(L["CT_Library/SettingsImport/NoAddonsSelected"]); end
-	end
-end
-
-local function closeClipboardPanel() clipboardPanel:Hide(); clipboardPanel.editBox:SetText(""); end
-
-local function validateClipboard()
-	local text = clipboardPanel.editBox:GetText();
-	if (strlen(text) < 2) then clipboardPanel.warning:SetText(""); clipboardPanel.acceptButton:Disable();
-	elseif (lib:hash(text:sub(2))%64+38 ~= text:byte(1)) then clipboardPanel.warning:SetText(L["CT_Library/SettingsImport/Clipboard/ChecksumAlert"]); clipboardPanel.warning:SetTextColor(0.9, 0.4, 0.4); clipboardPanel.acceptButton:Disable();
-	else
-		text = lib:decode256From64(text); text = lib:decompress(text); local importTable = lib:deserializeTable(text);
-		if (importTable) then
-			local warn, found; if (importTable.exportGameVersion ~= lib:getGameVersion(true)) then warn = true; clipboardPanel.warning:SetText(L["CT_Library/SettingsImport/Clipboard/GameVersionWarning"]); clipboardPanel.warning:SetTextColor(0.7, 0.7, 0.3); end
-			for key, val in pairs(importTable) do
-				local module = lib:getModule(key)
-				if (module) then found = true; if (module.version ~= val.exportVersion and warn == nil) then warn = true; clipboardPanel.warning:SetText(L["CT_Library/SettingsImport/Clipboard/AddOnVersionWarning"]); clipboardPanel.warning:SetTextColor(0.7, 0.7, 0.3); end
-				elseif (key ~= "exportGameVersion" and warn == nil) then warn = true; clipboardPanel.warning:SetText(L["CT_Library/SettingsImport/Clipboard/AddOnMissingWarning"]); clipboardPanel.warning:SetTextColor(0.7, 0.7, 0.3); end
-			end
-			if (found) then if (warn == nil) then clipboardPanel.warning:SetText(L["CT_Library/SettingsImport/Clipboard/StringValidMessage"]); clipboardPanel.warning:SetTextColor(0.4, 0.9, 0.4); end; clipboardPanel.acceptButton:Enable(); return importTable; else clipboardPanel.warning:SetText(L["CT_Library/SettingsImport/Clipboard/NoAddOnsAlert"]); clipboardPanel.warning:SetTextColor(0.9, 0.4, 0.4); clipboardPanel.acceptButton:Disable(); end
-		else clipboardPanel.warning:SetText(L["CT_Library/SettingsImport/Clipboard/FailureAlert"]); clipboardPanel.warning:SetTextColor(0.9, 0.4, 0.4); clipboardPanel.acceptButton:Disable(); end
-	end
-end
-
-local function copyFromClipboard()
-	local importTable = validateClipboard();
-	if (importTable) then
-		for __, module in ipairs(modules) do if (module.options and module.name) then if (importTable[module.name]) then module.options["CHAR-Unknown- Import String"] = {}; lib:copyTable(importTable[module.name], module.options["CHAR-Unknown- Import String"]) else module.options["CHAR-Unknown- Import String"] = nil end end end
-		importRealm = " Import String"; module:setOption("char", "CHAR-Unknown- Import String"); if UIDropDownMenu_SetText then UIDropDownMenu_SetText(CT_LibraryDropdown0, " Import String (1)"); UIDropDownMenu_SetText(CT_LibraryDropdown1, "Unknown"); end; closeClipboardPanel();
-	end
-end
-
-local function openClipboardPanel(text)
-	if (not clipboardPanel) then
-		clipboardPanel = CreateFrame("Frame", nil, CTCONTROLPANEL, "UIPanelDialogTemplate"); clipboardPanel:SetFrameLevel(10); clipboardPanel:SetSize(400, 200); clipboardPanel:SetPoint("CENTER", UIParent); clipboardPanel:EnableMouse(true);
-		clipboardPanel.label = clipboardPanel:CreateFontString(nil, "ARTWORK", "ChatFontNormal"); clipboardPanel.label:SetPoint("TOP", 0, -40);
-		clipboardPanel.warning = clipboardPanel:CreateFontString(nil, "ARTWORK", "ChatFontNormal"); clipboardPanel.warning:SetPoint("BOTTOM", 0, 60);
-		clipboardPanel.acceptButton = CreateFrame("Button", nil, clipboardPanel, "UIPanelButtonTemplate"); clipboardPanel.acceptButton:SetText(CONTINUE); clipboardPanel.acceptButton:SetSize(120, 30); clipboardPanel.acceptButton:SetPoint("BOTTOMRIGHT", clipboardPanel, "BOTTOM", -27, 20); clipboardPanel.acceptButton:HookScript("OnClick", copyFromClipboard);
-		clipboardPanel.acceptButton:HookScript("OnEnter", function() lib:displayTooltip(clipboardPanel.acceptButton, {CONTINUE, L["CT_Library/SettingsImport/Clipboard/AcceptTip"]}, "CT_ABOVEBELOW", 0, 0, clipboardPanel); end);
-		clipboardPanel.cancelButton = CreateFrame("Button", nil, clipboardPanel, "UIPanelButtonTemplate"); clipboardPanel.cancelButton:SetText(CANCEL); clipboardPanel.cancelButton:SetSize(120, 30); clipboardPanel.cancelButton:SetPoint("BOTTOMLEFT", clipboardPanel, "BOTTOM", 27, 20); clipboardPanel.cancelButton:HookScript("OnClick", closeClipboardPanel);
-		clipboardPanel.editBox = CreateFrame("EditBox", nil, clipboardPanel, "InputBoxTemplate"); clipboardPanel.editBox:SetSize(300, 50); clipboardPanel.editBox:SetPoint("CENTER"); clipboardPanel.editBox:SetScript("OnEscapePressed", closeClipboardPanel); clipboardPanel.editBox:SetScript("OnHide", closeClipboardPanel);
-	end
-	clipboardPanel:Show(); optionsFrame.actions.confirmImport:SetChecked(false); optionsFrame.actions.confirmDelete:SetChecked(false); optionsFrame.actions.confirmExport:SetChecked(false); module:setOption("canImport", nil); module:setOption("canDelete", nil); module:setOption("canExport", nil);
-	if (type(text) == "string") then clipboardPanel.editBox:SetScript("OnTextChanged", nil); clipboardPanel.editBox:SetScript("OnEnterPressed", closeClipboardPanel); clipboardPanel.editBox:SetText(text); clipboardPanel.acceptButton:Hide(); clipboardPanel.warning:Hide(); clipboardPanel.label:SetText("Copy the entire string below.|n|cffffff00Warning: it might be possible to identify you from your settings."); clipboardPanel.cancelButton:SetText("Close") else
-		clipboardPanel.editBox:SetScript("OnTextChanged", validateClipboard); clipboardPanel.editBox:SetScript("OnEnterPressed", copyFromClipboard); clipboardPanel.editBox:SetText(""); clipboardPanel.acceptButton:Show(); clipboardPanel.warning:Show(); clipboardPanel.label:SetText("Paste the entire string below.|n|cffffff00This is a beta feature; use at own risk."); clipboardPanel.cancelButton:SetText("Cancel")
-	end
-end
-
-local function export(self)
-	if ( fromChar ) then
-		if (not module:getOption("canExport")) then return end; local options, success; local exportOptions = {["exportGameVersion"] = lib:getGameVersion(true)}; local fromOptions;
-		for modnum, addon in ipairs(modules) do if ( addon ~= module and addon.options and addon.name and addon.version) then fromOptions = addon.options[fromChar]; if ( fromOptions and addonIsChecked(addon.name) and module:getOption("canExport") ) then exportOptions[addon.name] = {["exportVersion"] = addon.version}; lib:copyTable(fromOptions, exportOptions[addon.name]); success = true; end end end
-		module:setOption("canExport", nil); if ( not success ) then print(L["CT_Library/SettingsImport/NoAddonsSelected"]); return end
-		local text = lib:serializeTable(exportOptions); text = lib:compress(text); text = lib:encode256To64(text); if (text) then openClipboardPanel(text) else print("Sorry, something has gone wrong.") end
-	end
-end
-
-local numBackupsFound = 0
-module:regEvent("ADDON_LOADED", function(__, name)
-	if (name == LIBRARY_NAME) then StaticPopupDialogs["CT_RECOVEROPTIONS"] = { text = "Did you recently change %s settings?|nA temporary backup is available until you relog.", button2 = OKAY, button3 = SETTINGS, timeout = 60, OnAlt = function() module:showModuleOptions() end, hideOnEscape = true, enterClicksFirstButton = true, whileDead = true, } else
-		local addon = module:getModule(name)
-		if (addon) then local options = addon.options or _G[addon.name .. "Options"]; if ( options ) then options["CHAR-Unknown- Import String"] = nil; options["CHAR-Unknown- Temporary Backup"] = options["CHAR-Unknown- Interim Backup"]; options["CHAR-Unknown- Interim Backup"] = nil; if (options["CHAR-Unknown- Temporary Backup"]) then numBackupsFound = numBackupsFound + 1; StaticPopup_Show("CT_RECOVEROPTIONS", numBackupsFound == 1 and name or "CTMod") end end end
-	end
-end)
-
-function module:update(type, value)
-	if ( type == "char" and value ) then local name, realm = value:match("^CHAR%-([^-]+)%-(.+)$"); if (name and realm) then self:setOption("char", nil); populateAddonsList(value) else importRealm = value; hideAddonsList(); self:setOption("char", nil); importSetPlayer = 1; populateCharDropdown(); importSetPlayer = nil; CT_LibraryDropdown1Label:Show(); CT_LibraryDropdown1:Show(); end
-	elseif (type == "canDelete") then local actions = optionsFrame.actions; if (value) then actions.deleteButton:Enable(); actions.confirmImport:SetChecked(false); actions.confirmExport:SetChecked(false); module:setOption("canImport", nil); module:setOption("canExport", nil) else actions.deleteButton:Disable() end; actions.confirmDelete:SetChecked(value);
-	elseif (type == "canImport") then local actions = optionsFrame.actions; if (value) then actions.importButton:Enable(); actions.confirmDelete:SetChecked(false); actions.confirmExport:SetChecked(false); module:setOption("canDelete", nil); module:setOption("canExport", nil) else actions.importButton:Disable() end; actions.confirmImport:SetChecked(value);
-	elseif (type == "canExport") then local actions = optionsFrame.actions; if (value) then actions.exportButton:Enable(); actions.confirmImport:SetChecked(false); actions.confirmDelete:SetChecked(false); module:setOption("canImport", nil); module:setOption("canDelete", nil) else actions.exportButton:Disable() end
-	end
-end
-
-function module.frame()
-	local addonsTable = { };
-	local optionsTable = {
-		"font#tl:5:-5#v:GameFontNormalLarge#" .. L["CT_Library/SettingsImport/Profiles/Heading"],
-		"font#tl:20:-30#v:GameFontNormal#" .. L["CT_Library/SettingsImport/Profiles/InternalSubHeading"],
-		"font#tl:40:-50#n:CT_LibraryDropdown0Label#v:ChatFontNormal#" .. L["CT_Library/SettingsImport/Profiles/InternalServerLabel"],
-		"dropdown#s:155:20#tl:100:-51#o:char#n:CT_LibraryDropdown0#i:serverDropdown",
-		"font#tl:40:-75#n:CT_LibraryDropdown1Label#v:ChatFontNormal#" .. L["CT_Library/SettingsImport/Profiles/InternalCharacterLabel"],
-		"dropdown#s:155:20#tl:100:-76#o:char#n:CT_LibraryDropdown1#i:charDropdown",
-		"font#tl:20:-100#v:GameFontNormal#" .. L["CT_Library/SettingsImport/Profiles/ExternalSubHeading"],
-		["button#t:0:-120#s:150:20#v:UIPanelButtonTemplate#" .. L["CT_Library/SettingsImport/Profiles/ExternalButton"]] = {
-			["onclick"] = openClipboardPanel, ["onenter"] = function(button) lib:displayTooltip(button, {L["CT_Library/SettingsImport/Profiles/ExternalButton"],L["CT_Library/SettingsImport/Profiles/ExternalButtonTip"] .. "#0.9:0.9:0.9"},"CT_ABOVEBELOW", 0, 0, CTCONTROLPANEL); end,
-		},
-		["onload"] = function(self) optionsFrame, addonsFrame = self, self.addons; populateServerDropdown(); populateCharDropdown(); module:setOption("canImport", nil); module:setOption("canDelete", nil); module:setOption("canExport", nil); end,
-		["checkbutton#tl:24:-170#s:18:18#i:checkAllButton#Select all"] = {
-			["onclick"] = function(button) local num = 1; while (addonsFrame[tostring(num)]) do if (addonsFrame[tostring(num)]:IsShown()) then addonsFrame[tostring(num)]:SetChecked(button:GetChecked()) end; num = num + 1 end end,
-			["onload"] = function(button) checkAllButton = button; button:SetAlpha(0.75); button.text:SetFontObject(GameFontNormalSmall) end,
-		},
-		["frame#tl:0:-150#r#i:addons#hidden"] = addonsTable,
-		["frame#i:actions#hidden"] = {
-			"font#tl:5:0#i:title#v:GameFontNormalLarge#" .. L["CT_Library/SettingsImport/Actions/Heading"],
-			"checkbutton#tl:20:-25#i:confirmImport#s:25:25#o:canImport#I want to IMPORT the selected settings.",
-			"font#t:0:-45#i:importNote#s:0:20#l#r#" .. L["CT_Library/SettingsImport/Actions/ImportNote"] .. "#0.5:0.5:0.5",
-			["button#t:0:-65#s:155:30#i:importButton#v:UIPanelButtonTemplate#Import Settings"] = { ["onclick"] = import, ["onenter"] = function(self) self:GetParent().importNote:SetTextColor(0.7, 0.7, 0.3) end, ["onleave"] = function(self) self:GetParent().importNote:SetTextColor(0.5, 0.5, 0.5) end },
-			"checkbutton#tl:20:-105#i:confirmDelete#s:25:25#o:canDelete#I want to DELETE the selected settings.",
-			"font#t:0:-125#i:deleteNote#s:0:20#l#r##0.5:0.5:0.5",
-			["button#t:0:-145#s:155:30#i:deleteButton#v:UIPanelButtonTemplate#Delete Settings"] = { ["onclick"] = delete, ["onenter"] = function(self) self:GetParent().deleteNote:SetTextColor(0.9, 0.4, 0.4) end, ["onleave"] = function(self) self:GetParent().deleteNote:SetTextColor(0.5, 0.5, 0.5) end },
-			"checkbutton#tl:20:-25#i:confirmExport#s:25:25#o:canExport#I want to EXPORT the selected settings.#hidden",
-			"font#t:0:-45#i:exportNote#s:0:20#l#r#" .. L["CT_Library/SettingsImport/Actions/ExportNote"] .. "#0.5:0.5:0.5#hidden",
-			["button#t:0:-65#s:155:30#i:exportButton#v:UIPanelButtonTemplate#Generate String#hidden"] = { ["onclick"] = export, ["onenter"] = function(self) self:GetParent().exportNote:SetTextColor(0.7, 0.7, 0.3) end, ["onleave"] = function(self) self:GetParent().exportNote:SetTextColor(0.5, 0.5, 0.5) end },
-		},
-	};
-	tinsert(addonsTable, "font#tl:5:0#v:GameFontNormalLarge#" .. L["CT_Library/SettingsImport/AddOns/Heading"]);
-	local num = 0;
-	for key, value in ipairs(modules) do if ( value ~= module and value.options ) then num = num + 1; tinsert(addonsTable, "checkbutton#i:"..num.."#tl:20:-"..(num * 20 + 20)); end end
-	return "frame#all", optionsTable;
-end
+modern.installSettingsImport(lib, modules, L, LIBRARY_NAME, registerPseudoModule);
 
 -----------------------------------------------
 -- Help (2)
 
-local module = { }; module.name = "Help"; module.version = LIBRARY_VERSION; registerPseudoModule(module, 2);
-module:regEvent("PLAYER_LOGIN", function() module.displayName = "|cFFFFFFCC" .. L["CT_Library/Help/Heading"]; end);
-
-function module.frame()
-	local optionsFrameList = module:framesInit()
-	local function helpGetData() return module:framesGetData(optionsFrameList); end
-	local function helpAddObject(offset, size, details) module:framesAddObject(optionsFrameList, offset, size, details); end
-	local function helpBeginFrame(offset, size, details, data) module:framesBeginFrame(optionsFrameList, offset, size, details, data); end
-	local function helpEndFrame() module:framesEndFrame(optionsFrameList); end
-
-	local textColor0, textColor1, textColor2, textColor3 = "1.0:1.0:1.0", "0.9:0.9:0.9", "0.7:0.7:0.7", "1.0:0.4:0.4"
-		
-	helpBeginFrame(-5, 0, "frame#tl:0:%y#r");
-		helpAddObject(  0,   17, "font#tl:5:%y#v:GameFontNormalLarge#" .. L["CT_Library/Help/About/Heading"]);
-		helpAddObject( -5, 3*14, "font#tl:10:%y#s:0:%s#l:13:0#r#" .. L["CT_Library/Help/About/Credits"] .. "#" .. textColor1 .. ":l");
-		helpAddObject(-15,   14, "font#tl:10:%y#s:0:%s#l:13:0#r#" .. L["CT_Library/Help/About/Updates"] .. "#" .. textColor1 .. ":l");
-		helpAddObject( -5,   14, "font#tl:30:%y#s:0:%s#l:13:0#Original CTMod - CurseForge# " .. textColor0 .. ":l");
-		helpAddObject( -5,   14, "font#tl:45:%y#s:0:%s#l:13:0#CurseForge.com/WoW/Addons/CTMod# " .. textColor0 .. ":l:265");
-		helpAddObject( -5,   14, "font#tl:30:%y#s:0:%s#l:13:0#Original CTMod - GitHub# " .. textColor0 .. ":l");
-		helpAddObject( -5,   14, "font#tl:45:%y#s:0:%s#l:13:0#GitHub.com/DDCorkum/CTMod# " .. textColor0 .. ":l:265");
-		helpAddObject( -5,   14, "font#tl:30:%y#s:0:%s#l:13:0#Original CTMod - WoWInterface# " .. textColor0 .. ":l");
-		helpAddObject( -5,   14, "font#tl:45:%y#s:0:%s#l:13:0#WoWInterface.com/downloads/info3826-CTMod.html# " .. textColor0 .. ":l:265");
-	helpEndFrame();
-	
-	helpBeginFrame(-20, 0, "frame#tl:0:%y#br:tr:0:%b");
-		local sNotInstalled = L["CT_Library/Help/WhatIs/NotInstalled"];
-		helpAddObject(  0,   17, "font#tl:5:%y#v:GameFontNormalLarge#" .. L["CT_Library/Help/WhatIs/Heading"]);
-		helpAddObject( -5,   14, "font#tl:10:%y#s:0:%s#r#" .. L["CT_Library/Help/WhatIs/Line1"] .. "#" .. textColor1 .. ":l");
-		if (CT_BarMod and CT_BottomBar) then helpAddObject(-10,   14, "font#tl:30:%y#s:0:%s#r#BarMod (/ctbar) and BottomBar (/ctbb)#" .. textColor0 .. ":l"); helpAddObject(  5, 5*14, "font#tl:30:%y#s:0:%s#r#Changes the appearance of action bars and other UI elements.#" .. textColor2 .. ":l")
-		elseif (CT_BarMod) then helpAddObject(-10,   14, "font#tl:30:%y#s:0:%s#r#BarMod (/ctbar)#" .. textColor0 .. ":l"); helpAddObject(  5, 3*14, "font#tl:30:%y#s:0:%s#r#Changes action bars.#" .. textColor2 .. ":l"); helpAddObject(-10,   14, "font#tl:30:%y#s:0:%s#r#BottomBar (" .. sNotInstalled .. ")#" .. textColor3 .. ":l")
-		elseif (CT_BottomBar) then helpAddObject(-10,   14, "font#tl:30:%y#s:0:%s#r#BarMod (" .. sNotInstalled .. ")#" .. textColor3 .. ":l"); helpAddObject(-10,   14, "font#tl:30:%y#s:0:%s#r#BottomBar (/ctbb)#" .. textColor0 .. ":l")
-		else helpAddObject(-10,   14, "font#tl:30:%y#s:0:%s#r#BarMod and BottomBar (" .. sNotInstalled .. ")#" .. textColor3 .. ":l") end
-		if (CT_BuffMod) then helpAddObject(-10,   14, "font#tl:30:%y#s:0:%s#r#BuffMod (/ctbuff)#" .. textColor0 .. ":l") else helpAddObject(-10,   14, "font#tl:30:%y#s:0:%s#r#BuffMod (" .. sNotInstalled .. ")#" .. textColor3 .. ":l") end
-		if (CT_Core) then helpAddObject(-10,   14, "font#tl:30:%y#s:0:%s#r#Core (/ctcore)#" .. textColor0 .. ":l") else helpAddObject(-10,   14, "font#tl:30:%y#s:0:%s#r#Core (" .. sNotInstalled .. ")#" .. textColor3 .. ":l") end
-		if (CT_ExpenseHistory) then helpAddObject(-10,   14, "font#tl:30:%y#s:0:%s#r#ExpenseHistory (/cteh)#" .. textColor0 .. ":l") else helpAddObject(-10,   14, "font#tl:30:%y#s:0:%s#r#ExpenseHistory (" .. sNotInstalled .. ")#" .. textColor3 .. ":l") end
-		if (CT_MailMod) then helpAddObject(-10,   14, "font#tl:30:%y#s:0:%s#r#MailMod (/ctmail)#" .. textColor0 .. ":l") else helpAddObject(-10,   14, "font#tl:30:%y#s:0:%s#r#MailMod (" .. sNotInstalled .. ")#" .. textColor3 .. ":l") end
-		if (CT_MapMod) then helpAddObject(-10,   14, "font#tl:30:%y#s:0:%s#r#MapMod (/ctmap)#" .. textColor0 .. ":l") else helpAddObject(-10,   14, "font#tl:30:%y#s:0:%s#r#MapMod (" .. sNotInstalled .. ")#" .. textColor3 .. ":l") end
-		if (CT_PartyBuffs and CT_UnitFrames) then helpAddObject(-10,   14, "font#tl:30:%y#s:0:%s#r#PartyBuffs and UnitFrames#" .. textColor0 .. ":l")
-		elseif (CT_PartyBuffs) then helpAddObject(-10,   14, "font#tl:30:%y#s:0:%s#r#PartyBuffs (/ctparty)#" .. textColor0 .. ":l")
-		elseif (CT_UnitFrames) then helpAddObject(-10,   14, "font#tl:30:%y#s:0:%s#r#UnitFrames (/ctuf)#" .. textColor0 .. ":l")
-		else helpAddObject(-10,   14, "font#tl:30:%y#s:0:%s#r#PartyBuffs and UnitFrames (" .. sNotInstalled .. ")#" .. textColor3 .. ":l") end
-		if (CT_RaidAssist) then helpAddObject(-10,   14, "font#tl:30:%y#s:0:%s#r#RaidAssist (/ctra)#" .. textColor0 .. ":l") else helpAddObject(-10,   14, "font#tl:30:%y#s:0:%s#r#RaidAssist (" .. sNotInstalled .. ")#" .. textColor3 .. ":l") end
-		if (CT_Viewport) then helpAddObject(-10,   14, "font#tl:30:%y#s:0:%s#r#Viewport (/ctvp)#" .. textColor0 .. ":l") else helpAddObject(-10,   14, "font#tl:30:%y#s:0:%s#r#Viewport (" .. sNotInstalled .. ")#" .. textColor3 .. ":l") end		
-	helpEndFrame();
-	
-	return "frame#all", helpGetData();
-end
+modern.installHelp(lib, L, LIBRARY_VERSION, registerPseudoModule);

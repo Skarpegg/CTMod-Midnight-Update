@@ -200,10 +200,13 @@ local function mediaKey(name)
 	return gsub(strlower(strtrim(name or "")), "%s+", "");
 end
 
-local function builtinLookup(tbl, name)
-	local target = mediaKey(name);
+for _, catalog in ipairs({builtinBackgrounds, builtinBars}) do
+	for _, entry in ipairs(catalog) do entry.key = mediaKey(entry[1]); end
+end
+
+local function builtinLookup(tbl, key)
 	for _, entry in ipairs(tbl) do
-		if (mediaKey(entry[1]) == target) then
+		if entry.key == key then
 			return entry[2];
 		end
 	end
@@ -217,43 +220,41 @@ local function builtinList(tbl)
 	return list;
 end
 
-local function isDefaultMedia(name)
-	local key = mediaKey(name);
+local function isDefaultMedia(key)
 	return key == "" or key == "default" or key == "none";
 end
 
-local function getTooltipBgPath(name)
-	if (isDefaultMedia(name)) then
-		return nil;
-	end
-	if (LSM) then
-		local path = LSM:Fetch("background", name, true)
-			or LSM:Fetch("background", strtrim(name), true)
-			or LSM:Fetch("statusbar", name, true);
-		if (path and path ~= "" and path ~= "None") then
-			return path;
+-- Keep the original lookup order: exact background, trimmed background,
+-- exact status bar, loose name matches, then the built-in catalogue.
+local function getTooltipBgPath(name, key)
+	if isDefaultMedia(key) then return nil; end
+	if LSM then
+		local path = LSM:Fetch("background", name, true);
+		if not path then
+			local trimmed = strtrim(name);
+			if trimmed ~= name then path = LSM:Fetch("background", trimmed, true); end
 		end
-		local target = mediaKey(name);
+		path = path or LSM:Fetch("statusbar", name, true);
+		if path and path ~= "" and path ~= "None" then return path; end
 		for _, mediaType in ipairs({ "background", "statusbar" }) do
 			local tbl = LSM:HashTable(mediaType);
-			if (tbl) then
+			if tbl then
 				for k, v in pairs(tbl) do
-					if (v and v ~= "" and v ~= "None" and mediaKey(k) == target) then
+					if v and v ~= "" and v ~= "None" and mediaKey(k) == key then
 						return v;
 					end
 				end
 			end
 		end
 	end
-	return builtinLookup(builtinBackgrounds, name);
+	return builtinLookup(builtinBackgrounds, key);
 end
 
 -- Some background textures are flat, near-white tiles meant to be coloured by
 -- whoever draws them -- UI-Tooltip-Background is one, which is why drawing it
 -- untinted gives a pale grey box instead of a tooltip.  Pictorial textures
 -- (parchment and the like) carry their own colour and must be left alone.
-local function getTooltipBgTint(name)
-	local key = mediaKey(name);
+local function getTooltipBgTint(key)
 	if (key == "solid") then
 		-- accept both the {r,g,b,a} the colorswatch saves and the older
 		-- {r=,g=,b=} shape, in case the migration below has not run yet
@@ -275,7 +276,8 @@ local function getTooltipBgTint(name)
 end
 
 local function getTooltipBarPath(name)
-	if (isDefaultMedia(name)) then
+	local key = mediaKey(name);
+	if (isDefaultMedia(key)) then
 		return nil;
 	end
 	if (LSM) then
@@ -284,7 +286,7 @@ local function getTooltipBarPath(name)
 			return path;
 		end
 	end
-	return builtinLookup(builtinBars, name);
+	return builtinLookup(builtinBars, key);
 end
 
 -- The status bar lives outside the tooltip frame, below it by default.
@@ -340,9 +342,9 @@ local function rememberTooltipCenter(center)
 	end
 end
 
-local function paintTooltipCenter(center, bgPath, bgName, alpha)
+local function paintTooltipCenter(center, bgPath, bgKey, alpha, isAtlas)
 	rememberTooltipCenter(center);
-	if (type(bgPath) == "string" and C_Texture and C_Texture.GetAtlasInfo and C_Texture.GetAtlasInfo(bgPath)) then
+	if isAtlas then
 		center:SetAtlas(bgPath, false);
 	else
 		center:SetTexture(bgPath);
@@ -350,8 +352,8 @@ local function paintTooltipCenter(center, bgPath, bgName, alpha)
 	end
 	center:SetHorizTile(false);
 	center:SetVertTile(false);
-	center:SetDesaturated(mediaKey(bgName) == "blizzardparchment2");
-	local r, g, b = getTooltipBgTint(bgName);
+	center:SetDesaturated(bgKey == "blizzardparchment2");
+	local r, g, b = getTooltipBgTint(bgKey);
 	center:SetVertexColor(r, g, b, alpha);
 	center:SetAlpha(alpha);
 	center:Show();
@@ -374,6 +376,7 @@ local function restoreTooltipCenter(center, alpha)
 	center:Show();
 end
 
+local tooltipMediaCache;
 local function applyTooltipAlpha(tip)
 	-- Never touch a frame we did not hook ourselves.  Several callers reach this
 	-- indirectly (script hooks, SharedTooltip_SetBackdropStyle), and painting a
@@ -381,9 +384,16 @@ local function applyTooltipAlpha(tip)
 	if (not tip or not tip.ctTooltipSkinHooked) then return; end
 	local alpha = module:getOption("tooltipAlpha") or 1;
 	local bgName = module:getOption("tooltipBg") or "Default";
-	local bgPath = getTooltipBgPath(bgName);
 	local barName = module:getOption("tooltipBar") or "Default";
-	local barPath = getTooltipBarPath(barName);
+	local media = tooltipMediaCache;
+	if not media or media.bgName ~= bgName or media.barName ~= barName then
+		local bgKey = mediaKey(bgName);
+		local bgPath = getTooltipBgPath(bgName, bgKey);
+		media = {bgName=bgName, bgKey=bgKey, barName=barName, bgPath=bgPath, barPath=getTooltipBarPath(barName),
+			isAtlas=type(bgPath) == "string" and C_Texture and C_Texture.GetAtlasInfo and not not C_Texture.GetAtlasInfo(bgPath)};
+		tooltipMediaCache = media;
+	end
+	local bgPath, barPath = media.bgPath, media.barPath;
 
 	if (tip.SetAlpha) then
 		tip:SetAlpha(1);
@@ -402,7 +412,7 @@ local function applyTooltipAlpha(tip)
 		local center = tip.NineSlice.Center;
 		if (center) then
 			if (bgPath) then
-				paintTooltipCenter(center, bgPath, bgName, alpha);
+				paintTooltipCenter(center, bgPath, media.bgKey, alpha, media.isAtlas);
 			else
 				restoreTooltipCenter(center, alpha);
 			end
@@ -430,7 +440,18 @@ local skinnableTooltipNames = {
 };
 
 local sharedBackdropHooked;
+local function queueTooltipPaint(tip)
+	if tip.ctTooltipPaintPending then return end
+	if C_Timer and C_Timer.After then
+		tip.ctTooltipPaintPending = true;
+		C_Timer.After(0, function()
+			tip.ctTooltipPaintPending = nil;
+			if tip:IsShown() then applyTooltipAlpha(tip); end
+		end);
+	else applyTooltipAlpha(tip); end
+end
 local function updateTooltipAppearance()
+	tooltipMediaCache = nil;
 	for _, name in ipairs(skinnableTooltipNames) do
 		local tip = _G[name];
 		if (tip and tip.HookScript) then
@@ -438,12 +459,14 @@ local function updateTooltipAppearance()
 			if (not tip.ctTooltipSkinHooked) then
 				tip.ctTooltipSkinHooked = true;
 				tip:HookScript("OnShow", function(self)
+					-- Media providers may load after CT_Core. Resolve again on show.
+					tooltipMediaCache = nil;
 					applyTooltipAlpha(self);
-					if (C_Timer and C_Timer.After) then
-						C_Timer.After(0, function() applyTooltipAlpha(self); end);
-					end
+					queueTooltipPaint(self);
 				end);
-				tip:HookScript("OnSizeChanged", applyTooltipAlpha);
+				tip:HookScript("OnSizeChanged", function(self)
+					if self:IsShown() then queueTooltipPaint(self); end
+				end);
 			end
 			applyTooltipAlpha(tip);
 		end
@@ -456,6 +479,7 @@ local function updateTooltipAppearance()
 		-- only the frames we hooked above, or we repaint half the UI.
 		hooksecurefunc("SharedTooltip_SetBackdropStyle", function(tip)
 			if (tip and tip.ctTooltipSkinHooked) then
+				tooltipMediaCache = nil;
 				applyTooltipAlpha(tip);
 			end
 		end);
@@ -479,11 +503,25 @@ local tooltipAppearanceOptions = {
 --------------------------------------------
 -- Options
 
-function module:update(optName, value)
+function module:update(optName, value, interactive)
 	self:modupdate(optName, value)
 	self:chatupdate(optName, value)
 	if optName == "minimapIcon" then showMinimap(value) end
-	if tooltipAppearanceOptions[optName] then updateTooltipAppearance() end
+	if tooltipAppearanceOptions[optName] then
+		if interactive and C_Timer and C_Timer.After then
+			if not self.ctTooltipOptionPending then
+				self.ctTooltipOptionPending = true;
+				C_Timer.After(0, function()
+					if not self.ctTooltipOptionPending then return end
+					self.ctTooltipOptionPending = nil;
+					updateTooltipAppearance();
+				end);
+			end
+		else
+			self.ctTooltipOptionPending = nil;
+			updateTooltipAppearance();
+		end
+	end
 end
 
 -- Early builds of the tooltip options stored this colour as {r=,g=,b=}.  The
@@ -1040,10 +1078,11 @@ function module:externalDropDown_Initialize(level, addButtonFunc)
 		info = { }; info.text = item.title; info.notCheckable = 1;
 		info.func = function()
 			module:showModuleOptions();
-			local obj = module.frame and module.frame[item.obj]
-			if (obj) then
-				local yOff = select(5, obj:GetPoint(1))
-				if (yOff and CT_LibraryOptionsScrollFrameScrollBar) then CT_LibraryOptionsScrollFrameScrollBar:SetValue(-yOff); end
+			local frame = module.frame;
+			local obj = type(frame) == "table" and frame[item.obj];
+			if obj then
+				local yOff = select(5, obj:GetPoint(1));
+				if yOff and CT_LibraryOptionsScrollFrameScrollBar then CT_LibraryOptionsScrollFrameScrollBar:SetValue(-yOff); end
 			end
 		end
 		addButtonFunc(info, level);

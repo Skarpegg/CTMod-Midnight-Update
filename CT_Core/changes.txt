@@ -1,3 +1,12 @@
+CT_Core (12.3.0) 2026-12-30
+- Kept the original quest options and native objective tracker handling independent of the optional CT_Tracker module.
+- Improved tooltip background and status-bar media lookups by reusing normalized names and resolved textures within a paint cycle.
+- Coalesced tooltip repaint requests and interactive appearance updates to reduce duplicate work.
+- Consolidated mouse-following tooltips into one shared ticker that stops when no tooltip needs it.
+- Optimized casting-bar countdown timers to run only when needed and update text only when it changes.
+- Limited temporary chat-window setup to the newly opened window where possible, rather than refreshing all chat frames.
+- Corrected chat initialization event cleanup and guarded the Core options bookmark lookup.
+
 CT_Core (12.0.0) 2026-06-22
 - Update for WoW: Midnight (interface 120000)
 - Fixed an error showing the minimap button / settings (SetIsUnrestricted guard)
@@ -71,7 +80,7 @@ CT_Core (9.0.5.3) 2021-04-20
 - Changes in anticipation of The Burning Crusade Classic
 
 CT_Core (9.0.5.2) 2020-03-09
-- Compatibility with LibUIDropDownMenu-4.0 now used by Titan Panel (see CT_Library_TitanPlugin.lua)
+- Compatibility with LibUIDropDownMenu-4.0.
 
 CT_Core (9.0.2.3) 2020-12-23
 - The anchor to move LossOfControlFrame will no longer interfere with mouse clicks

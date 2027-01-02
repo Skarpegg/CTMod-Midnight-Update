@@ -10,6 +10,7 @@
 
 local _G = getfenv(0);
 local module = _G.CT_Core;
+local chatUpdateTargets;
 
 --------------------------------------------
 -- Hide the friends button.
@@ -83,7 +84,7 @@ local function setChatFrameButtons(chatFrame, showButtons)
 end
 
 local function setChatButtons(showButtons)
-	for _, chatFrameName in pairs(CHAT_FRAMES) do
+	for _, chatFrameName in pairs(chatUpdateTargets or CHAT_FRAMES) do
 		local chatFrame = _G[chatFrameName];
 		if (chatFrame) then
 			setChatFrameButtons(chatFrame, showButtons);
@@ -206,7 +207,7 @@ local function setChatFrameEditTop(chatFrame, showAtTop)
 end
 
 local function setChatEditTop(showAtTop)
-	for _, chatFrameName in pairs(CHAT_FRAMES) do
+	for _, chatFrameName in pairs(chatUpdateTargets or CHAT_FRAMES) do
 		local chatFrame = _G[chatFrameName];
 		if (chatFrame) then
 			setChatFrameEditTop(chatFrame, showAtTop);
@@ -237,7 +238,7 @@ local function setChatFrameTimeVisible(chatFrame, seconds)
 end
 
 local function setChatTimeVisible(seconds)
-	for _, chatFrameName in pairs(CHAT_FRAMES) do
+	for _, chatFrameName in pairs(chatUpdateTargets or CHAT_FRAMES) do
 		local chatFrame = _G[chatFrameName];
 		if (chatFrame) then
 			setChatFrameTimeVisible(chatFrame, seconds);
@@ -268,7 +269,7 @@ local function setChatFrameFadeDuration(chatFrame, seconds)
 end
 
 local function setChatFadeDuration(seconds)
-	for _, chatFrameName in pairs(CHAT_FRAMES) do
+	for _, chatFrameName in pairs(chatUpdateTargets or CHAT_FRAMES) do
 		local chatFrame = _G[chatFrameName];
 		if (chatFrame) then
 			setChatFrameFadeDuration(chatFrame, seconds);
@@ -299,7 +300,7 @@ local function setChatFrameFading(chatFrame, enableFading)
 end
 
 local function setChatFading(enableFading)
-	for _, chatFrameName in pairs(CHAT_FRAMES) do
+	for _, chatFrameName in pairs(chatUpdateTargets or CHAT_FRAMES) do
 		local chatFrame = _G[chatFrameName];
 		if (chatFrame) then
 			setChatFrameFading(chatFrame, enableFading);
@@ -339,7 +340,7 @@ local function setChatFrameClamping(chatFrame, enableClamping, useInsets)
 end
 
 local function setChatClamping(enableClamping, useInsets)
-	for _, chatFrameName in pairs(CHAT_FRAMES) do
+	for _, chatFrameName in pairs(chatUpdateTargets or CHAT_FRAMES) do
 		local chatFrame = _G[chatFrameName];
 		if (chatFrame) then
 			setChatFrameClamping(chatFrame, enableClamping, useInsets);
@@ -389,7 +390,7 @@ local chgChatTabAlpha = {};
 
 local function setChatTabAlpha(tbl, opacity)
 	_G[tbl.varname] = opacity;
-	for _, chatFrameName in pairs(CHAT_FRAMES) do
+	for _, chatFrameName in pairs(chatUpdateTargets or CHAT_FRAMES) do
 		local chatFrame = _G[chatFrameName];
 		if (chatFrame and FCFTab_UpdateAlpha) then
 			FCFTab_UpdateAlpha(chatFrame);
@@ -456,7 +457,7 @@ local function setChatFrameResizeButton(chatFrame, buttonNum, enableButton)
 end
 
 local function setChatResizeButton(buttonNum, enableButton)
-	for _, chatFrameName in pairs(CHAT_FRAMES) do
+	for _, chatFrameName in pairs(chatUpdateTargets or CHAT_FRAMES) do
 		local chatFrame = _G[chatFrameName];
 		if chatFrame and not chatFrame.OnEditModeEnter then
 			setChatFrameResizeButton(chatFrame, buttonNum, enableButton);
@@ -545,7 +546,7 @@ local function setChatFrameResizeMouseover(chatFrame, showOnMouseover)
 end
 
 local function setChatResizeMouseover(showOnMouseover)
-	for _, chatFrameName in pairs(CHAT_FRAMES) do
+	for _, chatFrameName in pairs(chatUpdateTargets or CHAT_FRAMES) do
 		local chatFrame = _G[chatFrameName];
 		if chatFrame and not chatFrame.OnEditModeEnter then
 			setChatFrameResizeMouseover(chatFrame, showOnMouseover);
@@ -618,7 +619,7 @@ end
 local function createChatResizeButtons()
 	if (module:getGameVersion() >= 10 or EditModeManagerFrame) then return false end -- Disabled on modern UI (retail + WoW Forever, detected via Edit Mode; Forever is game version 1)
 	local updated;
-	for _, chatFrameName in pairs(CHAT_FRAMES) do
+	for _, chatFrameName in pairs(chatUpdateTargets or CHAT_FRAMES) do
 		local chatFrame = _G[chatFrameName]
 		if chatFrame and not chatFrame.OnEditModeEnter then updated = createChatFrameResizeButtons(chatFrame) end
 	end
@@ -721,7 +722,7 @@ local function setChatFrameNoResizeLimits(chatFrame, hasNoLimits)
 end
 
 local function setChatNoResizeLimits(hasNoLimits)
-	for _, chatFrameName in pairs(CHAT_FRAMES) do
+	for _, chatFrameName in pairs(chatUpdateTargets or CHAT_FRAMES) do
 		local chatFrame = _G[chatFrameName];
 		if (chatFrame) then setChatFrameNoResizeLimits(chatFrame, hasNoLimits); end
 	end
@@ -769,7 +770,7 @@ end
 local chgEditFocusHide;
 
 local function setChatEditFocus(showFocus)
-	for _, chatFrameName in pairs(CHAT_FRAMES) do
+	for _, chatFrameName in pairs(chatUpdateTargets or CHAT_FRAMES) do
 		local focus1 = _G[chatFrameName .. "EditBox" .. "FocusLeft"];
 		local focus2 = _G[chatFrameName .. "EditBox" .. "FocusRight"];
 		local focus3 = _G[chatFrameName .. "EditBox" .. "FocusMid"];
@@ -798,7 +799,7 @@ end
 local chgEditBorderHide;
 
 local function setChatEditBorder(showBorder)
-	for _, chatFrameName in pairs(CHAT_FRAMES) do
+	for _, chatFrameName in pairs(chatUpdateTargets or CHAT_FRAMES) do
 		local border1 = _G[chatFrameName .. "EditBox" .. "Left"];
 		local border2 = _G[chatFrameName .. "EditBox" .. "Right"];
 		local border3 = _G[chatFrameName .. "EditBox" .. "Mid"];
@@ -851,7 +852,17 @@ do
 	end
 	if FCF_OpenTemporaryWindow then
 		hooksecurefunc("FCF_OpenTemporaryWindow", function()
-			if tempChatFrame then createChatFrameResizeButtons(tempChatFrame); updateChat(); end
+			local frame = tempChatFrame;
+			tempChatFrame = nil;
+			if not frame then return end
+			createChatFrameResizeButtons(frame);
+			local name = frame:GetName();
+			if not name or _G[name] ~= frame then updateChat(); return end
+			local previous = chatUpdateTargets;
+			chatUpdateTargets = {name};
+			local ok, err = pcall(updateChat);
+			chatUpdateTargets = previous;
+			if not ok then error(err); end
 		end)
 	end
 end
@@ -861,10 +872,11 @@ end
 
 module.chatupdate = function(self, type, value)
 	if ( type == "init" ) then
-		module:regEvent("PLAYER_ENTERING_WORLD", function()
+		local function initializeChat()
 			updateChat();
-			module:unregEvent("PLAYER_ENTERING_WORLD");
-		end);
+			module:unregEvent("PLAYER_ENTERING_WORLD", initializeChat);
+		end
+		module:regEvent("PLAYER_ENTERING_WORLD", initializeChat);
 	else
 		if ( type == "chatArrows" ) then updateChatMenuButtonHide(); updateChatButtonsHide();
 		elseif ( type == "friendsMicroButton" ) then updateFriendsButtonHide();

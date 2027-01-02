@@ -1,0 +1,15 @@
+## Interface: 110100, 120000, 120100, 120105, 16001
+## Version: 12.3.0
+## Title: CTMod Midnight - Tracker
+## Author: CTMod Midnight community port
+## Notes: Custom modern objective tracker with independent options.
+## DefaultState: Enabled
+## SavedVariables: CT_TrackerOptions, CT_LibraryTrackerProfiles, CT_TrackerTrackedQuests
+## Dependencies: CT_Library
+## OptionalDeps: CT_Core
+## Group: CT_Library
+## X-Part-Of: CT-Library
+
+CT_Tracker.lua
+CT_Tracker_Other.lua
+CT_Tracker_Sections.lua

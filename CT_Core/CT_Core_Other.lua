@@ -899,9 +899,44 @@ tooltipMouseAnchor:SetIgnoreParentScale(true);
 local mouseUnitOffset = 0;
 local function updateMousePosition()
 	local cx, cy = GetCursorPosition();
-	if (cy) then
-		tooltipMouseAnchor:SetPoint("BOTTOMLEFT", cx, cy + mouseUnitOffset);
+	if cx and cy then
+		local y = cy + mouseUnitOffset;
+		if tooltipMouseAnchor.ctMouseX ~= cx or tooltipMouseAnchor.ctMouseY ~= y then
+			tooltipMouseAnchor:SetPoint("BOTTOMLEFT", cx, y);
+			tooltipMouseAnchor.ctMouseX, tooltipMouseAnchor.ctMouseY = cx, y;
+		end
 	end
+end
+
+-- All following tooltips use the same ordinary anchor. One ticker is enough.
+local mouseFollowers, mouseFollowTicker = {}, nil;
+local function stopMouseTicker()
+	if mouseFollowTicker then
+		mouseFollowTicker:Cancel();
+		mouseFollowTicker = nil;
+	end
+end
+
+local function stopMouseFollowing(tooltip)
+	mouseFollowers[tooltip] = nil;
+	if not next(mouseFollowers) then stopMouseTicker(); end
+end
+
+local function tickMouseFollowers()
+	if module:getOption("tooltipRelocation") ~= 4 then
+		wipe(mouseFollowers);
+	else
+		for tip in pairs(mouseFollowers) do
+			if not tip:IsShown() then mouseFollowers[tip] = nil; end
+		end
+	end
+	if not next(mouseFollowers) then stopMouseTicker(); return; end
+	updateMousePosition();
+end
+
+local function startMouseFollowing(tooltip)
+	mouseFollowers[tooltip] = true;
+	if not mouseFollowTicker then mouseFollowTicker = C_Timer.NewTicker(0.03, tickMouseFollowers); end
 end
 
 -- The unit health bar is not inside the tooltip frame: it hangs off one edge of
@@ -926,14 +961,13 @@ end
 hooksecurefunc("GameTooltip_SetDefaultAnchor",
 	function (tooltip, text, x, y, wrap)
 		local option = module:getOption("tooltipRelocation");
+		if option ~= 4 then stopMouseFollowing(tooltip); end
 		if (option == 2 or option == 4) then
 			--on mouse (stationary) and on mouse (following)
 			
 			-- update the mouse anchor's position, and cause it to keep updating rapidly if option == 4
 			updateMousePosition();
-			if (option == 4) then
-				tooltip.ctTicker = tooltip.ctTicker or C_Timer.NewTicker(0.03, updateMousePosition);
-			end
+			-- Start the shared ticker after SetOwner, which can trigger OnHide.
 			
 			-- where is the mouse cursor, anyways?
 			local uiScale, cx, cy = UIParent:GetEffectiveScale(), GetCursorPosition();		
@@ -957,10 +991,7 @@ hooksecurefunc("GameTooltip_SetDefaultAnchor",
 				);
 				tooltip:HookScript("OnHide",
 					function() 
-						if (tooltip.ctTicker) then
-							tooltip.ctTicker:Cancel();
-							tooltip.ctTicker = nil;
-						end
+						stopMouseFollowing(tooltip);
 					end
 				);
 			end
@@ -1003,6 +1034,7 @@ hooksecurefunc("GameTooltip_SetDefaultAnchor",
 					setMouseUnitOffset(true);
 				end
 			end
+			if option == 4 then startMouseFollowing(tooltip); end
 		elseif (option == 3) then
 			--on anchor
 			local direction = "NONE";
@@ -1084,6 +1116,7 @@ end
 
 local fadeTicks;
 function fadeTicks()
+	if not tickFrame or not tickFrame:IsShown() then tickFading = false; return end
 	local fadedHealth = fadeObject(healthString);
 	local fadedMana = fadeObject(manaString);
 	if (fadedHealth or fadedMana ) then
@@ -1115,8 +1148,6 @@ local function tickFrameSkeleton()
 		"font#i:health#t:0:-8",
 		"font#i:mana#b:0:8",
 		["onload"] = function(self)
-			self:RegisterEvent("UNIT_HEALTH");
-			self:RegisterEvent("UNIT_POWER_UPDATE");
 			self:SetBackdropColor(0, 0, 0, 0.75);
 			module:registerMovable("TICKMOD", self, true);
 		end,
@@ -1206,11 +1237,17 @@ local function toggleTick(enable)
 			healthString = tickFrame["health"]
 			manaString = tickFrame["mana"]
 		end
+		lastTickHealth, lastTickMana = UnitHealth("player"), UnitPower("player");
+		for _, event in ipairs({"UNIT_HEALTH", "UNIT_POWER_UPDATE"}) do
+			local registered = tickFrame.RegisterUnitEvent and pcall(tickFrame.RegisterUnitEvent, tickFrame, event, "player");
+			if not registered then tickFrame:RegisterEvent(event); end
+		end
 		tickFrame:Show();
 		updateTickFrameOptions();
-		lastTickHealth, lastTickMana = UnitHealth("player"), UnitPower("player");
 
 	elseif ( tickFrame ) then
+		tickFrame:UnregisterEvent("UNIT_HEALTH");
+		tickFrame:UnregisterEvent("UNIT_POWER_UPDATE");
 		tickFrame:Hide();
 	end
 end
@@ -1230,59 +1267,45 @@ end
 local displayTimers;
 local castingBarFrames = { "CastingBarFrame", "PlayerCastingBarFrame", "TargetFrameSpellBar", "FocusFrameSpellBar", "CT_CastingBarFrame" };
 
+local function castingTimerText(frame)
+	if frame.casting then
+		return format("%0.1fs", math.max((tonumber(frame.maxValue) or 0) - (tonumber(frame.value) or 0), 0));
+	elseif frame.channeling then
+		return format("%0.1fs", math.max(tonumber(frame.value) or 0, 0));
+	end
+	return "";
+end
+
+local function stopCastingTimer(frame)
+	if frame.ctTickerHandle then
+		frame.ctTickerHandle:Cancel();
+		frame.ctTickerHandle = nil;
+	end
+end
+
+local function startCastingTimer(frame)
+	if displayTimers and frame:IsVisible() and frame.ctTickerFunc and not frame.ctTickerHandle then
+		frame.ctTickerFunc();
+		frame.ctTickerHandle = C_Timer.NewTicker(0.1, frame.ctTickerFunc);
+	end
+end
+
 local function castingtimer_createFS(castBarFrame)
+	if castBarFrame.countDownText then return end
 	local countDownText = castBarFrame:CreateFontString(nil, "ARTWORK", "GameFontHighlight");
 	castBarFrame.countDownText = countDownText;
-	castBarFrame.ctTickerFunc = castBarFrame.ctTickerFunc or function()
-		-- Fetch raw data
-		local maxVal = castBarFrame.maxValue or 0;
-		local curVal = castBarFrame.value or 0;
-
-		-- We need to update
-		if ( castBarFrame.casting ) then
-			-- COMBAT SAFEGUARD FOR RETAIL:
-			-- Vi flyttar ut matematiken och math.max till en pcall. 
-			-- This forces the game engine to perform the calculation on the hidden "secret numbers"
-			-- and return the result to us as a clean, sanitized text string.
-			local displayTime = "0.0s";
-			local success, result = pcall(function()
-				local rawTime = tonumber(maxVal) or 0;
-				local rawCur = tonumber(curVal) or 0;
-				return format("%0.1fs", math.max(rawTime - rawCur, 0));
-			end);
-			
-			if success and result then
-				displayTime = result;
-			end
+	castBarFrame.ctTickerFunc = function()
+		-- Retain protected-call handling of Midnight's restricted cast values.
+		local success, result = pcall(castingTimerText, castBarFrame);
+		local displayTime = "0.0s";
+		if success and (not issecretvalue or not issecretvalue(result)) and type(result) == "string" then displayTime = result; end
+		if countDownText.ctLastTime ~= displayTime then
 			countDownText:SetText(displayTime);
-
-		elseif ( castBarFrame.channeling ) then
-			-- Same thing for channeling
-			local displayTime = "0.0s";
-			local success, result = pcall(function()
-				local rawCur = tonumber(curVal) or 0;
-				return format("%0.1fs", math.max(rawCur, 0));
-			end);
-			
-			if success and result then
-				displayTime = result;
-			end
-			countDownText:SetText(displayTime);
-		else
-			countDownText:SetText("");
+			countDownText.ctLastTime = displayTime;
 		end
-	end
-	castBarFrame:HookScript("OnShow", function()
-		if(displayTimers) then
-			castBarFrame.ctTickerHandle = castBarFrame.ctTickerHandle or C_Timer.NewTicker(0.1, castBarFrame.ctTickerFunc);
-		end
-	end);
-	castBarFrame:HookScript("OnHide", function()
-		if(castBarFrame.ctTickerHandle) then
-			castBarFrame.ctTickerHandle:Cancel();
-			castBarFrame.ctTickerHandle = nil;
-		end
-	end);	
+	end;
+	castBarFrame:HookScript("OnShow", startCastingTimer);
+	castBarFrame:HookScript("OnHide", stopCastingTimer);
 end
 
 for i, frameName in ipairs(castingBarFrames) do
@@ -1293,7 +1316,7 @@ for i, frameName in ipairs(castingBarFrames) do
 end
 
 local function castingtimer_configure(castBarFrame)
-	
+	if not castBarFrame or not castBarFrame.Text then return end
 	local castingBarText = castBarFrame.Text
 	local countDownText = castBarFrame.countDownText
 
@@ -1321,10 +1344,13 @@ local function castingtimer_configure(castBarFrame)
 		end
 
 		countDownText:Show()
-	
+		castBarFrame.ctCountdownConfigured = true;
+		startCastingTimer(castBarFrame);
 	elseif countDownText then
-	
+		stopCastingTimer(castBarFrame);
 		countDownText:Hide()
+		if not castBarFrame.ctCountdownConfigured then return end
+		castBarFrame.ctCountdownConfigured = nil;
 
 		-- See CastingBarFrame_SetLook() in CastingBarFrame.lua.
 		if ((castBarFrame:GetWidth() or 0) > 190) then
@@ -1361,12 +1387,11 @@ hooksecurefunc("PlayerFrame_AttachCastBar", castingtimer_PlayerFrame_AttachCastB
 local function toggleCastingTimers(enable)
 	displayTimers = enable;
 
-	if enable then
-		for i, frameName in ipairs(castingBarFrames) do
-			local frame = _G[frameName];
-			if (frame) then
-				castingtimer_configure(frame);
-			end
+	for _, frameName in ipairs(castingBarFrames) do
+		local frame = _G[frameName];
+		if frame then
+			if not enable then stopCastingTimer(frame); end
+			castingtimer_configure(frame);
 		end
 	end
 end
