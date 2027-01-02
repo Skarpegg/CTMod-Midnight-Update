@@ -658,7 +658,7 @@ do
 		button1 = ACCEPT,
 		button2 = CANCEL,
 		OnAccept = function()
-			optionsToReset["CHAR-Unknown- Interim Backup"] = optionsToReset[getCharKey()]
+			modern.saveSettingsBackup(optionsToReset, getCharKey(), optionsToReset[getCharKey()])
 			optionsToReset[getCharKey()] = {}
 			C_UI.Reload()
 		end,

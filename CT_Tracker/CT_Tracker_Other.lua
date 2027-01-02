@@ -166,20 +166,7 @@ end
 
 -- Shared, on-demand Edit Mode layout reader and detached copy helpers.
 do
-local function public(value)
-    return not (issecretvalue and issecretvalue(value));
-end
-
-local function readable(value)
-    return public(value) and type(value) == "table" and (not canaccesstable or canaccesstable(value));
-end
-
-local function api(func, ...)
-    if type(func) ~= "function" then return nil, false end
-    local ok, value = pcall(func, ...);
-    if not ok or not public(value) or (type(value) == "table" and not readable(value)) then return nil, false end
-    return value, true;
-end
+local public, readable, api = unpack(module._trackerReaders);
 
 local function identity(layout)
     if not readable(layout) then return end

@@ -1,15 +1,17 @@
+CT_Library (12.3.0) 2027-01-01 - Exact Tracker Height Profile Validation
+- Accept any whole-number tracker height override from 160 through 2160, or false to reset it. This matches the R15 tracker height limit and one-unit slider increments. All other import/export and character profile behavior remains unchanged. No new SavedVariables.
+
+CT_Library (12.3.0) 2026-12-31
+- Hide the retired synthetic Account / Shared entry from character and realm selection without deleting legacy saved settings.
+- Remove the unused CT_TrackerEditModeSetup assignment; the native layout and account-wide CT_LibraryTrackerProfiles record remain authoritative.
+- Keep the existing character-specific settings import/export and recovery behavior. No new library saved variables.
+
 CT_Library (12.3.0) 2026-12-30
-- Separated modern library extensions into CT_Library_Modern.lua and tracker Edit Mode integration into CT_Library_TrackerProfiles.lua.
-- Added CT_Tracker module registration, settings migration and Help listing support, including the not-installed listing.
-- Updated the control panel to select the correct registered module and respect its listing capacity.
-- Corrected frame initialization, slash-command registration and deferred first-load hooks.
-- Improved event registration and dispatch to tolerate unavailable events and listener changes during dispatch.
-- Corrected after-combat queue processing to drain pending work once and preserve nil arguments.
-- Added versioned clipboard settings import and export with length and checksum validation, retaining legacy import support.
-- Restricted settings sharing to approved fields; excluded private character identification, mail logs and expense history from exported settings.
-- Added validation and merge handling for imported color, position and tracker settings without overwriting unrelated recipient data.
-- Reduced processing and allocations during profile copying and settings panel operations.
-- Added custom Edit Mode layout selection/creation support for CT_Tracker, with opt-in prompts and profile reset handling.
+- CT_LibraryTrackerProfiles is persisted account-wide by CT_Tracker; the previously used setup flag has since been removed. CT_Library continues to declare no saved variables. Native Edit Mode layouts and profile selection logic are unchanged.
+- Restore the original CT_Library TOC header with no saved-variable declarations. Tracker Edit Mode profile metadata is now persisted by CT_Tracker; import recovery is stored under the receiving character key in each module's own saved settings. Clipboard staging remains session-local.
+- Isolate import/export to the current character. Keep validated clipboard staging in memory, and place pending recovery backups in CT_LibrarySettingsBackups (SavedVariablesPerCharacter). Never use legacy ownerless account backups or export other characters. Existing same-account profile transfers and private-data filters are retained.
+- Restored the CPU Refined-era library and its original tracker profile manager and character-keyed settings handling; excluded TaintLess as requested previously.
+- See the root CHANGELOG.md for this release.
 
 CT_Library (12.0.0) 2026-06-22
 - Update for WoW: Midnight (interface 120000)
@@ -23,7 +25,6 @@ CT_Library (10.1.0.2) 2023-07-07
 - Library update
 
 CT_Library (10.1.0.1) 2023-05-05
-- Bugfix to Titan Panel integration
 - Migrating the minimap button to the new addon list
 
 CT_Library (10.0.5.1) 2023-01-23
@@ -66,12 +67,12 @@ CT_Library (9.0.5.5) 2021-05-02
 - Adopting the CT_Module-Classic.toc and CT_Module-BCC.toc format so that a single package will work in all three game editions
 
 CT_Library (9.0.5.3) 2021-04-02
-- Changes to how 9.0.5.2 integrated Titan Panel (LibUIDropDownMenu-4.0) updates, to resolve other issues with optional arguments
+- Updated the LibUIDropDownMenu-4.0 compatibility handling from 9.0.5.2 to resolve issues with optional arguments.
 - Updates to how 8.3.0.1 avoids drop down taint, using foxlit's new TaintLess library
 
 CT_Library (9.0.5.2) 2021-03-09
 - All TOCs marked with X-Part-Of for integration to "Addon Control Panel" by Sylvanaar
-- Compatibility with LibUIDropDownMenu-4.0 now used by Titan Panel
+- Compatibility with LibUIDropDownMenu-4.0.
 
 CT_Library (9.0.5.1) 2021-02-26
 - Improvements to importing and exporting settings
@@ -103,7 +104,7 @@ CT_Library (8.3.0.8) 2020-03-31
 
 CT_Library (8.3.0.7) 2020-03-28
 - Performance improvements using C_Timer to replace OnUpdate
-- Fix to titan plugin and minimap button using protected-visibility code
+- Fix to minimap button using protected-visibility code
 - The control panel is now fully usable in combat (reversing 8.2.0.5 and more stable than 8.2.5.5)
 - The control panel may now be minimized to more easily move bars around the screen
 - More control over font sizes to support different localizations and prevent overflow
@@ -151,13 +152,12 @@ CT_Library (8.2.0.5) 2019-08-14
 - The control panel closes before entering combat
 
 CT_Library (8.2.0.1) 2019-06-22
-- Incorporated minimap icon from CT_Core for Titan integration
+- Incorporated minimap icon from CT_Core
 - Added German translations provided by user taubenhaucher (Danke!)
 
 CT_Library (8.1.5.4) 2019-06-07
 - Introducing localization support
 - Added a sort of "help file"
-- Added optional TitanPanel integration
 
 CT_Library (8.1.5.3) 2019-05-29
 - Compatibility with WoW Classic and Retail editions

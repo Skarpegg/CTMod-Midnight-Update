@@ -4,8 +4,7 @@
 ## Author: CTMod Midnight community port
 ## Notes: Custom modern objective tracker with independent options.
 ## DefaultState: Enabled
-## SavedVariables: CT_TrackerOptions
-## SavedVariablesPerCharacter: CT_TrackerEditModeSetup
+## SavedVariables: CT_TrackerOptions, CT_LibraryTrackerProfiles, CT_TrackerTrackedQuests
 ## Dependencies: CT_Library
 ## OptionalDeps: CT_Core
 ## Group: CT_Library
